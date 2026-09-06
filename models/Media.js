@@ -17,7 +17,7 @@ const mediaSchema = new mongoose.Schema(
       type: String,
       required: true,
       enum: ["Plan to Watch", "In Progress", "Completed", "Dropped"],
-      default: "Plan to Watch",
+      default: "Completed",
     },
     rating: {
       type: Number,
@@ -27,6 +27,20 @@ const mediaSchema = new mongoose.Schema(
     review: {
       type: String,
     },
+    isFavorite: {
+      type: Boolean,
+      default: false,
+    },
+    genre: {
+      type: [String],
+      default: [],
+    },
+    completedOn: {
+      type: Date,
+    },
+    startedOn: {
+      type: Date,
+    }
   },
   {
     timestamps: true, // 2. Automatically add 'createdAt' and 'updatedAt'

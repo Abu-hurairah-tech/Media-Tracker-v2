@@ -1,7 +1,11 @@
 // ==========================================
 // 1. GLOBAL VARIABLES & STATE
 // ==========================================
-let mediaVault = JSON.parse(localStorage.getItem("mediaVault")) || [];
+const getMedia = async () => {
+  const response = await fetch("/api/media");
+  const data = await response.json();
+  return data;
+};
 let currentFilter = "All";
 let cardIdToDelete = null;
 let debounceTimer;
