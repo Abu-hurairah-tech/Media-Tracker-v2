@@ -1,0 +1,84 @@
+/* =========================================
+   MEDIAVAULT DESIGN TOKENS (PORTED FROM V1)
+   ========================================= */
+
+:root {
+  --mv-font-sans: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+  --mv-font-script: "Pacifico", cursive;
+
+  /* Dark Mode (Default) */
+  --mv-bg: #121212;
+  --mv-surface: #1e1e1e;
+  --mv-surface-elevated: #2a2a2a;
+  --mv-border: #333333;
+  --mv-border-strong: #444444;
+
+  --mv-text: #ffffff;
+  --mv-text-logo: #e0e0e0;
+  --mv-text-muted: #a0a0a0;
+  --mv-text-subtle: #666666;
+  --mv-placeholder: #7a7a7a;
+
+  /* Signature Accents */
+  --mv-accent: #ff4757;
+  --mv-accent-hover: #ff6b81;
+  --mv-blue: #3498db;
+  --mv-green: #2ecc71;
+  --mv-yellow: #f1c40f;
+
+  --mv-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);
+  --mv-shadow-lg: 0 10px 30px rgba(0, 0, 0, 0.5);
+  --mv-toast-bg: rgba(0, 0, 0, 0.85);
+  --mv-toast-text: #2ecc71;
+  --mv-toast-border: rgba(46, 204, 113, 0.3);
+  --mv-skeleton-a: #222222;
+  --mv-skeleton-b: #2e2e2e;
+  --mv-hero-overlay: linear-gradient(
+    90deg,
+    rgba(18, 18, 18, 0.96) 0%,
+    rgba(18, 18, 18, 0.82) 55%,
+    rgba(18, 18, 18, 0.4) 100%
+  );
+  --mv-hero-bottom: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(18, 18, 18, 0.85) 75%,
+    #121212 100%
+  );
+}
+
+body.light-mode {
+  --mv-bg: #f5f6fa;
+  --mv-surface: #ffffff;
+  --mv-surface-elevated: #f1f2f6;
+  --mv-border: #dcdde1;
+  --mv-border-strong: #dcdde1;
+
+  --mv-text: #2f3640;
+  --mv-text-logo: #2f3640;
+  --mv-text-muted: #718093;
+  --mv-text-subtle: #7f8fa6;
+  --mv-placeholder: #a4b0be;
+
+  --mv-green: #27ae60;
+
+  --mv-shadow: 0 4px 10px rgba(0, 0, 0, 0.05);
+  --mv-shadow-lg: 0 10px 30px rgba(0, 0, 0, 0.1);
+  --mv-toast-bg: rgba(255, 255, 255, 0.95);
+  --mv-toast-text: #27ae60;
+  --mv-toast-border: rgba(39, 174, 96, 0.3);
+  --mv-skeleton-a: #e8eaef;
+  --mv-skeleton-b: #f3f4f8;
+  --mv-hero-overlay: linear-gradient(
+    90deg,
+    rgba(245, 246, 250, 0.96) 0%,
+    rgba(245, 246, 250, 0.85) 58%,
+    rgba(245, 246, 250, 0.35) 100%
+  );
+  --mv-hero-bottom: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(245, 246, 250, 0.88) 78%,
+    #f5f6fa 100%
+  );
+}
