@@ -1,15 +1,20 @@
 import { useState } from "react";
 import { Route, Routes } from "react-router-dom";
 import { Navbar } from "./components/Navbar";
+import { NotificationBell } from "./components/NotificationBell";
 import { ProfileSettingsModal } from "./components/ProfileSettingsModal";
 import { MigrationModal } from "./features/migration/MigrationModal";
+import { ActivityFeed } from "./features/social/ActivityFeed";
+import { TasteMatchPanel } from "./features/social/TasteMatchPanel";
 import { AuthPage } from "./pages/AuthPage";
+import { FriendsPage } from "./pages/FriendsPage";
 import { HomeDiscoverPage } from "./pages/HomeDiscoverPage";
 import { ListDetailPage } from "./pages/ListDetailPage";
 import { ListsPage } from "./pages/ListsPage";
 import { MediaDetailPage } from "./pages/MediaDetailPage";
 import { PersonDetailPage } from "./pages/PersonDetailPage";
 import { ProfilePage } from "./pages/ProfilePage";
+import { WatchPickerPage } from "./pages/WatchPickerPage";
 
 export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -20,13 +25,17 @@ export default function App() {
       <Navbar
         onOpenMigration={() => setMigrationOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
+        notificationSlot={<NotificationBell />}
       />
 
       <Routes>
         <Route
           path="/"
           element={
-            <HomeDiscoverPage onOpenMigration={() => setMigrationOpen(true)} />
+            <HomeDiscoverPage
+              onOpenMigration={() => setMigrationOpen(true)}
+              friendsFeedSlot={<ActivityFeed />}
+            />
           }
         />
         <Route path="/auth" element={<AuthPage />} />
@@ -38,14 +47,31 @@ export default function App() {
         />
         <Route
           path="/u/:username"
-          element={<ProfilePage onOpenSettings={() => setSettingsOpen(true)} />}
+          element={
+            <ProfilePage
+              onOpenSettings={() => setSettingsOpen(true)}
+              tasteMatchSlot={({ viewer, target, viewerLibrary, targetLibrary }) => (
+                <TasteMatchPanel
+                  viewer={viewer}
+                  target={target}
+                  viewerLibrary={viewerLibrary}
+                  targetLibrary={targetLibrary}
+                />
+              )}
+            />
+          }
         />
+        <Route path="/friends" element={<FriendsPage />} />
         <Route path="/lists" element={<ListsPage />} />
         <Route path="/lists/:listId" element={<ListDetailPage />} />
+        <Route path="/picker" element={<WatchPickerPage />} />
         <Route
           path="*"
           element={
-            <HomeDiscoverPage onOpenMigration={() => setMigrationOpen(true)} />
+            <HomeDiscoverPage
+              onOpenMigration={() => setMigrationOpen(true)}
+              friendsFeedSlot={<ActivityFeed />}
+            />
           }
         />
       </Routes>
