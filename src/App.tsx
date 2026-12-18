@@ -4,11 +4,13 @@ import { useTheme } from "./components/ui/ThemeContext";
 import { useAuth } from "./context/AuthContext";
 import { AuthPage } from "./pages/AuthPage";
 import { ProfileSettingsModal } from "./components/ProfileSettingsModal";
+import { MigrationModal } from "./features/migration/MigrationModal";
 
 export default function App() {
   const { theme, toggleTheme } = useTheme();
   const { user, signOut } = useAuth();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [migrationOpen, setMigrationOpen] = useState(false);
 
   return (
     <div>
@@ -18,6 +20,14 @@ export default function App() {
           <span className="nav-logo-v2">v2</span>
         </Link>
         <div className="nav-actions">
+          <button
+            type="button"
+            className="export-backup-btn"
+            onClick={() => setMigrationOpen(true)}
+          >
+            <i className="fa-solid fa-file-import" />
+            <span>Import Backup</span>
+          </button>
           {user ? (
             <>
               <button
@@ -55,11 +65,11 @@ export default function App() {
           element={
             <main className="container">
               <section className="panel-card">
-                <h3>Supabase Auth, RLS Schema & User Profiles Ready</h3>
+                <h3>Migration & Enrichment Engine Ready</h3>
                 <p style={{ color: "var(--mv-text-muted)", marginTop: "8px" }}>
                   {user
                     ? `Signed in as ${user.displayName} (@${user.username}) • Privacy: ${user.privacyLevel}`
-                    : "Sign in or create an account to test sessions, profiles, and privacy settings."}
+                    : "Sign in or create an account, then import your v1 localStorage or media-backup.json."}
                 </p>
               </section>
             </main>
@@ -68,6 +78,7 @@ export default function App() {
       </Routes>
 
       <ProfileSettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <MigrationModal open={migrationOpen} onClose={() => setMigrationOpen(false)} />
     </div>
   );
 }
