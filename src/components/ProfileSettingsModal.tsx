@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Modal } from "./ui/Modal";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "./ui/ToastContext";
@@ -27,6 +27,17 @@ export function ProfileSettingsModal({
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (user && open) {
+      setDisplayName(user.displayName || "");
+      setUsername(user.username || "");
+      setBio(user.bio || "");
+      setAvatarUrl(user.avatarUrl || "");
+      setPrivacyLevel(user.privacyLevel || "public");
+      setError("");
+    }
+  }, [user, open]);
 
   if (!user) return null;
 

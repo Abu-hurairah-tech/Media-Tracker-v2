@@ -364,6 +364,10 @@ export function ProfilePage({ onOpenSettings, tasteMatchSlot }: ProfilePageProps
                     <img
                       src={fav.posterUrl || makePosterFallbackSvg(fav.title, fav.mediaType)}
                       alt={fav.title}
+                      onError={(e) => {
+                        const fallback = makePosterFallbackSvg(fav.title, fav.mediaType);
+                        if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                      }}
                     />
                   </div>
                 );

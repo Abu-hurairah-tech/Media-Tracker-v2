@@ -671,6 +671,99 @@ export const backend = {
     return entry;
   },
 
+  async bulkImportLibraryEntries(
+    userId: string,
+    rows: Array<{
+      media: MediaItem;
+      title: string;
+      mediaType: MediaType;
+      status: MediaStatus;
+      rating: number | null;
+      dateAdded: string;
+      statusDate: string;
+      imgUrl: string;
+      genres: string[];
+    }>,
+  ): Promise<void> {
+    if (rows.length === 0) return;
+    const today = formatTodayDDMMYYYY();
+    const now = new Date().toISOString();
+
+    if (isSupabaseConfigured && supabase) {
+      for (let i = 0; i < rows.length; i += 100) {
+        const chunk = rows.slice(i, i + 100);
+        await this.upsertMediaCache(chunk.map((r) => r.media));
+        const libRows = chunk.map((r) => ({
+          user_id: userId,
+          media_key: r.media.mediaKey,
+          title: r.title,
+          media_type: r.mediaType,
+          status: r.status,
+          liked: false,
+          rating: r.rating,
+          date_added: r.dateAdded || today,
+          status_date: r.statusDate || r.dateAdded || today,
+          img_url: r.imgUrl || r.media.posterUrl || "",
+          genres: r.genres,
+          updated_at: now,
+        }));
+        const { error } = await supabase
+          .from("user_library")
+          .upsert(libRows, { onConflict: "user_id,media_key" });
+        if (error) throw new Error(error.message);
+      }
+      return;
+    }
+
+    const db = loadSandboxDb();
+    const existingIdxByKey = new Map<string, number>();
+    db.library.forEach((e, idx) => {
+      if (e.userId === userId) existingIdxByKey.set(e.mediaKey, idx);
+    });
+
+    rows.forEach((r) => {
+      db.mediaCache[r.media.mediaKey] = r.media;
+      const entry: LibraryEntry = {
+        id: newId("lib"),
+        userId,
+        mediaKey: r.media.mediaKey,
+        title: r.title,
+        mediaType: r.mediaType,
+        status: r.status,
+        liked: false,
+        rating: r.rating,
+        dateAdded: r.dateAdded || today,
+        statusDate: r.statusDate || r.dateAdded || today,
+        imgUrl: r.imgUrl || r.media.posterUrl || "",
+        genres: r.genres,
+        updatedAt: now,
+      };
+      const existingIdx = existingIdxByKey.get(r.media.mediaKey);
+      if (existingIdx !== undefined) {
+        db.library[existingIdx] = { ...db.library[existingIdx], ...entry, id: db.library[existingIdx].id };
+      } else {
+        db.library.unshift(entry);
+        existingIdxByKey.set(r.media.mediaKey, 0);
+      }
+    });
+
+    db.activityEvents.unshift({
+      id: newId("act"),
+      userId,
+      eventType: "logged",
+      mediaKey: rows[0].media.mediaKey,
+      mediaTitle: rows[0].title,
+      mediaType: rows[0].mediaType,
+      posterUrl: rows[0].imgUrl || rows[0].media.posterUrl,
+      rating: null,
+      summary: `Imported ${rows.length} titles into MediaVault from backup.`,
+      hasSpoilers: false,
+      createdAt: now,
+    });
+
+    saveSandboxDb(db);
+  },
+
   async deleteLibraryEntry(userId: string, entryId: string): Promise<void> {
     if (isSupabaseConfigured && supabase) {
       await supabase

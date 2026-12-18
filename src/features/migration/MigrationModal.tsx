@@ -197,12 +197,47 @@ export function MigrationModal({
               id="backup-file-input"
               type="file"
               accept=".json,application/json"
-              style={{ display: "none" }}
+              style={{
+                position: "absolute",
+                width: "1px",
+                height: "1px",
+                opacity: 0,
+                overflow: "hidden",
+              }}
               onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
                 void handleFilePick(e.target.files?.[0])
               }
             />
           </label>
+
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap", marginBottom: "12px" }}>
+            <span style={{ fontSize: "12px", color: "var(--mv-text-muted)" }}>
+              Or restore directly from your preloaded vault backup:
+            </span>
+            <button
+              type="button"
+              id="load-bundled-backup-btn"
+              className="btn-secondary"
+              disabled={running}
+              onClick={async () => {
+                setError("");
+                setSummary(null);
+                try {
+                  const res = await fetch("/media-backup.json");
+                  if (!res.ok) throw new Error("Bundled media-backup.json not found.");
+                  const text = await res.text();
+                  const parsed = parseBackupJson(text);
+                  setUploadedItems(parsed.items);
+                  setFileName("media-backup.json (Bundled)");
+                  await handleRunImport(parsed.items);
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : "Failed to load bundled backup.");
+                }
+              }}
+            >
+              <i className="fa-solid fa-box-archive" /> Load Bundled media-backup.json
+            </button>
+          </div>
 
           {uploadedItems && uploadedItems.length > 0 && (
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
@@ -266,7 +301,11 @@ export function MigrationModal({
           </div>
           {summary.importedTitles.length > 0 && (
             <p style={{ fontSize: "12px", color: "var(--mv-text-muted)" }}>
-              Added to your cloud vault: {summary.importedTitles.join(", ")}
+              Added to your cloud vault:{" "}
+              {summary.importedTitles.slice(0, 12).join(", ")}
+              {summary.importedTitles.length > 12
+                ? ` … and ${summary.importedTitles.length - 12} more`
+                : ""}
             </p>
           )}
         </div>

@@ -22,7 +22,7 @@ const memoryPersonCache = new Map<string, PersonProfile>();
 CURATED_CATALOG.forEach((m) => memoryMediaCache.set(m.mediaKey, m));
 Object.values(CURATED_PEOPLE).forEach((p) => memoryPersonCache.set(p.personId, p));
 
-async function safeFetchJson<T>(url: string, timeoutMs = 6000): Promise<T | null> {
+async function safeFetchJson<T>(url: string, timeoutMs = 2200): Promise<T | null> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -141,7 +141,8 @@ export const mediaApi = {
       (item) =>
         (filterType === "All" || item.mediaType === filterType) &&
         (item.title.toLowerCase().includes(lower) ||
-          item.genres.some((g) => g.toLowerCase().includes(lower))),
+          item.genres.some((g) => g.toLowerCase().includes(lower)) ||
+          item.castCrew.some((c) => c.name.toLowerCase().includes(lower))),
     );
 
     const results: MediaItem[] = [...localMatches];
@@ -494,7 +495,32 @@ export const mediaApi = {
       }
     }
 
-    return inMem || fromDb || null;
+    const existing = inMem || fromDb;
+    if (externalId.startsWith("legacy-") && existing) {
+      const found = await this.searchMedia(existing.title, mediaType);
+      const best =
+        found.find((f) => f.title.toLowerCase() === existing.title.toLowerCase()) ||
+        found[0];
+      if (best && !best.externalId.startsWith("legacy-")) {
+        const detailed =
+          (await this.getMediaDetails(best.mediaType, best.externalId)) || best;
+        const upgraded: MediaItem = {
+          ...detailed,
+          mediaKey: key,
+          externalId,
+          posterUrl: existing.posterUrl || detailed.posterUrl,
+          backdropUrl:
+            detailed.backdropUrl ||
+            detailed.posterUrl ||
+            existing.backdropUrl ||
+            existing.posterUrl,
+        };
+        cacheAndStore([upgraded]);
+        return upgraded;
+      }
+    }
+
+    return existing || null;
   },
 
   async getPersonDetails(personId: string): Promise<PersonProfile | null> {
@@ -629,11 +655,12 @@ export const mediaApi = {
     title: string;
     mediaType: MediaType;
     imgUrl?: string;
+    skipNetwork?: boolean;
   }): Promise<MediaItem> {
     const cleanTitle = params.title.trim();
     const normLower = cleanTitle.toLowerCase();
 
-    // 1. Fast check in curated catalog first
+    // 1. Fast check in curated catalog & memory cache first
     const curated = CURATED_CATALOG.find(
       (c) =>
         c.mediaType === params.mediaType &&
@@ -646,20 +673,22 @@ export const mediaApi = {
       };
     }
 
-    // 2. Live API search & detail enrichment
-    const found = await this.searchMedia(cleanTitle, params.mediaType);
-    const best =
-      found.find((f) => f.title.toLowerCase() === normLower) || found[0];
-    if (best) {
-      const detailed = await this.getMediaDetails(best.mediaType, best.externalId);
-      const merged = detailed || best;
-      const finalItem: MediaItem = {
-        ...merged,
-        posterUrl: merged.posterUrl || params.imgUrl || "",
-        backdropUrl: merged.backdropUrl || merged.posterUrl || params.imgUrl || "",
-      };
-      cacheAndStore([finalItem]);
-      return finalItem;
+    // 2. Live API search & detail enrichment (skipped during large >20 bulk imports; runs on-demand when viewing Details)
+    if (!params.skipNetwork) {
+      const found = await this.searchMedia(cleanTitle, params.mediaType);
+      const best =
+        found.find((f) => f.title.toLowerCase() === normLower) || found[0];
+      if (best) {
+        const detailed = await this.getMediaDetails(best.mediaType, best.externalId);
+        const merged = detailed || best;
+        const finalItem: MediaItem = {
+          ...merged,
+          posterUrl: merged.posterUrl || params.imgUrl || "",
+          backdropUrl: merged.backdropUrl || merged.posterUrl || params.imgUrl || "",
+        };
+        cacheAndStore([finalItem]);
+        return finalItem;
+      }
     }
 
     // 3. Fallback preserved record
@@ -669,7 +698,7 @@ export const mediaApi = {
       externalId: `legacy-${slug}`,
       mediaType: params.mediaType,
       title: cleanTitle,
-      overview: `Imported ${params.mediaType} entry from MediaVault v1.`,
+      overview: `Imported ${params.mediaType} entry from MediaVault v1. Click Details or open this card online to load full cast & trailer metadata.`,
       posterUrl: params.imgUrl || "",
       backdropUrl: params.imgUrl || "",
       releaseYear: "",
@@ -681,7 +710,11 @@ export const mediaApi = {
       castCrew: [],
       similarKeys: [],
     };
-    cacheAndStore([fallback]);
+    if (!params.skipNetwork) {
+      cacheAndStore([fallback]);
+    } else {
+      memoryMediaCache.set(fallback.mediaKey, fallback);
+    }
     return fallback;
   },
 

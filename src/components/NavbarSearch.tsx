@@ -43,18 +43,19 @@ export function NavbarSearch() {
     const timer = window.setTimeout(async () => {
       setLoading(true);
       try {
+        const isUserHandle = q.startsWith("@");
         const mediaFilter: MediaType | "All" =
           tab === "Movie" || tab === "TV-Show" || tab === "Anime" || tab === "Game"
             ? tab
             : "All";
         const [mRes, pRes, uRes] = await Promise.all([
-          tab === "Actors" || tab === "Users"
+          isUserHandle || tab === "Actors" || tab === "Users"
             ? Promise.resolve([])
             : mediaApi.searchMedia(q, mediaFilter),
-          tab === "All" || tab === "Actors"
+          !isUserHandle && (tab === "All" || tab === "Actors")
             ? mediaApi.searchPeople(q)
             : Promise.resolve([]),
-          tab === "All" || tab === "Users" || q.startsWith("@")
+          tab === "All" || tab === "Users" || isUserHandle
             ? backend.searchProfiles(q)
             : Promise.resolve([]),
         ]);
@@ -120,7 +121,7 @@ export function NavbarSearch() {
             )}
           </div>
 
-          {loading ? (
+          {loading && mediaResults.length === 0 && peopleResults.length === 0 && userResults.length === 0 ? (
             <div style={{ padding: "12px", fontSize: "13px", color: "var(--mv-text-muted)" }}>
               Searching across TMDB, Jikan, TVmaze, Games & Friends...
             </div>
@@ -131,28 +132,36 @@ export function NavbarSearch() {
                   <div style={{ fontSize: "11px", color: "var(--mv-accent)", fontWeight: 700, margin: "4px 6px" }}>
                     FRIENDS & USERS
                   </div>
-                  {userResults.map((u) => (
-                    <div
-                      key={u.id}
-                      className="search-result-row"
-                      onClick={() => {
-                        setExpanded(false);
-                        navigate(`/u/${encodeURIComponent(u.username)}`);
-                      }}
-                    >
-                      <img
-                        src={u.avatarUrl || makeAvatarSvg(u.username.slice(0, 2).toUpperCase(), "#3498db")}
-                        alt={u.username}
-                        className="search-result-thumb round"
-                      />
-                      <div>
-                        <div style={{ fontWeight: 700, fontSize: "14px" }}>{u.displayName}</div>
-                        <div style={{ fontSize: "12px", color: "var(--mv-text-muted)" }}>
-                          @{u.username} • {u.privacyLevel === "friends_only" ? "Friends-Only" : "Public"}
+                  {userResults.map((u) => {
+                    const fallbackAvatar = makeAvatarSvg(u.username.slice(0, 2).toUpperCase(), "#3498db");
+                    return (
+                      <div
+                        key={u.id}
+                        className="search-result-row"
+                        onClick={() => {
+                          setExpanded(false);
+                          navigate(`/u/${encodeURIComponent(u.username)}`);
+                        }}
+                      >
+                        <img
+                          src={u.avatarUrl || fallbackAvatar}
+                          alt={u.username}
+                          className="search-result-thumb round"
+                          onError={(e) => {
+                            e.currentTarget.src = fallbackAvatar;
+                          }}
+                        />
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ fontWeight: 700, fontSize: "14px", color: "var(--mv-text)" }}>
+                            {u.displayName}
+                          </div>
+                          <div style={{ fontSize: "12px", color: "var(--mv-text-muted)" }}>
+                            @{u.username} • {u.privacyLevel === "friends_only" ? "Friends-Only" : "Public"}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
 
@@ -161,28 +170,36 @@ export function NavbarSearch() {
                   <div style={{ fontSize: "11px", color: "var(--mv-blue)", fontWeight: 700, margin: "4px 6px" }}>
                     ACTORS & CREATORS
                   </div>
-                  {peopleResults.map((p) => (
-                    <div
-                      key={p.personId}
-                      className="search-result-row"
-                      onClick={() => {
-                        setExpanded(false);
-                        navigate(`/person/${encodeURIComponent(p.personId)}`);
-                      }}
-                    >
-                      <img
-                        src={p.photoUrl || makeAvatarSvg(p.name.slice(0, 2).toUpperCase(), "#8e44ad")}
-                        alt={p.name}
-                        className="search-result-thumb round"
-                      />
-                      <div>
-                        <div style={{ fontWeight: 700, fontSize: "14px" }}>{p.name}</div>
-                        <div style={{ fontSize: "12px", color: "var(--mv-text-muted)" }}>
-                          {p.department}
+                  {peopleResults.map((p) => {
+                    const fallbackPerson = makeAvatarSvg(p.name.slice(0, 2).toUpperCase(), "#8e44ad");
+                    return (
+                      <div
+                        key={p.personId}
+                        className="search-result-row"
+                        onClick={() => {
+                          setExpanded(false);
+                          navigate(`/person/${encodeURIComponent(p.personId)}`);
+                        }}
+                      >
+                        <img
+                          src={p.photoUrl || fallbackPerson}
+                          alt={p.name}
+                          className="search-result-thumb round"
+                          onError={(e) => {
+                            e.currentTarget.src = fallbackPerson;
+                          }}
+                        />
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ fontWeight: 700, fontSize: "14px", color: "var(--mv-text)" }}>
+                            {p.name}
+                          </div>
+                          <div style={{ fontSize: "12px", color: "var(--mv-text-muted)" }}>
+                            {p.department}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
 
@@ -191,34 +208,43 @@ export function NavbarSearch() {
                   <div style={{ fontSize: "11px", color: "var(--mv-green)", fontWeight: 700, margin: "4px 6px" }}>
                     MEDIA TITLES
                   </div>
-                  {mediaResults.map((m) => (
-                    <div
-                      key={m.mediaKey}
-                      className="search-result-row"
-                      onClick={() => {
-                        setExpanded(false);
-                        navigate(
-                          `/media/${encodeURIComponent(m.mediaType)}/${encodeURIComponent(m.externalId)}`,
-                        );
-                      }}
-                    >
-                      <img
-                        src={m.posterUrl || makePosterFallbackSvg(m.title, m.mediaType)}
-                        alt={m.title}
-                        className="search-result-thumb"
-                      />
-                      <div style={{ minWidth: 0, flex: 1 }}>
-                        <div style={{ fontWeight: 700, fontSize: "14px" }}>{m.title}</div>
-                        <div style={{ fontSize: "12px", color: "var(--mv-text-muted)" }}>
-                          {m.mediaType} {m.releaseYear ? `• ${m.releaseYear}` : ""}
+                  {mediaResults.map((m) => {
+                    const fallbackPoster = makePosterFallbackSvg(m.title, m.mediaType);
+                    return (
+                      <div
+                        key={m.mediaKey}
+                        className="search-result-row"
+                        onClick={() => {
+                          setExpanded(false);
+                          navigate(
+                            `/media/${encodeURIComponent(m.mediaType)}/${encodeURIComponent(m.externalId)}`,
+                          );
+                        }}
+                      >
+                        <img
+                          src={m.posterUrl || fallbackPoster}
+                          alt={m.title}
+                          className="search-result-thumb"
+                          onError={(e) => {
+                            e.currentTarget.src = fallbackPoster;
+                          }}
+                        />
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ fontWeight: 700, fontSize: "14px", color: "var(--mv-text)" }}>
+                            {m.title}
+                          </div>
+                          <div style={{ fontSize: "12px", color: "var(--mv-text-muted)" }}>
+                            {m.mediaType} {m.releaseYear ? `• ${m.releaseYear}` : ""}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
 
-              {mediaResults.length === 0 &&
+              {!loading &&
+                mediaResults.length === 0 &&
                 peopleResults.length === 0 &&
                 userResults.length === 0 && (
                   <div style={{ padding: "14px", textAlign: "center", color: "var(--mv-text-muted)", fontSize: "13px" }}>

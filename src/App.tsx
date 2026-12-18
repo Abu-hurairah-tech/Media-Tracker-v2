@@ -3,6 +3,9 @@ import { Route, Routes } from "react-router-dom";
 import { Navbar } from "./components/Navbar";
 import { NotificationBell } from "./components/NotificationBell";
 import { ProfileSettingsModal } from "./components/ProfileSettingsModal";
+import { ThemeProvider } from "./components/ui/ThemeContext";
+import { ToastProvider } from "./components/ui/ToastContext";
+import { AuthProvider } from "./context/AuthContext";
 import { MigrationModal } from "./features/migration/MigrationModal";
 import { ActivityFeed } from "./features/social/ActivityFeed";
 import { TasteMatchPanel } from "./features/social/TasteMatchPanel";
@@ -16,7 +19,7 @@ import { PersonDetailPage } from "./pages/PersonDetailPage";
 import { ProfilePage } from "./pages/ProfilePage";
 import { WatchPickerPage } from "./pages/WatchPickerPage";
 
-export default function App() {
+function AppShell() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [migrationOpen, setMigrationOpen] = useState(false);
 
@@ -79,5 +82,17 @@ export default function App() {
       <ProfileSettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <MigrationModal open={migrationOpen} onClose={() => setMigrationOpen(false)} />
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ThemeProvider>
+      <ToastProvider>
+        <AuthProvider>
+          <AppShell />
+        </AuthProvider>
+      </ToastProvider>
+    </ThemeProvider>
   );
 }

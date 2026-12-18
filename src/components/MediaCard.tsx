@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { makePosterFallbackSvg } from "../data/curatedCatalog";
 import type { MediaStatus, MediaType } from "../types/models";
@@ -63,6 +63,10 @@ export function MediaCard({
 
   const fallbackImg = makePosterFallbackSvg(title, mediaType);
   const [imgSrc, setImgSrc] = useState(posterUrl || fallbackImg);
+
+  useEffect(() => {
+    setImgSrc(posterUrl || fallbackImg);
+  }, [posterUrl, fallbackImg]);
 
   const openDetails = () => {
     navigate(`/media/${encodeURIComponent(mediaType)}/${encodeURIComponent(externalId)}`);

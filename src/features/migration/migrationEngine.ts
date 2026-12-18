@@ -1,6 +1,6 @@
 import { backend, formatTodayDDMMYYYY } from "../../services/backend";
 import { mediaApi, normalizeMediaType } from "../../services/mediaApi";
-import type { LibraryEntry, MediaStatus, MediaType } from "../../types/models";
+import type { LibraryEntry, MediaItem, MediaStatus, MediaType } from "../../types/models";
 
 export interface LegacyMediaItem {
   id?: number | string;
@@ -155,6 +155,19 @@ export async function runMigrationWithEnrichment(
   const importedTitles: string[] = [];
 
   const total = items.length;
+  const skipNetwork = total > 20;
+  const rowsToInsert: Array<{
+    media: MediaItem;
+    title: string;
+    mediaType: MediaType;
+    status: MediaStatus;
+    rating: number | null;
+    dateAdded: string;
+    statusDate: string;
+    imgUrl: string;
+    genres: string[];
+  }> = [];
+
   for (let i = 0; i < total; i++) {
     const raw = items[i];
     const cleanTitle = raw.title.trim();
@@ -181,6 +194,7 @@ export async function runMigrationWithEnrichment(
         title: cleanTitle,
         mediaType,
         imgUrl: raw.imgUrl,
+        skipNetwork,
       });
 
       if (existingKeys.has(enriched.mediaKey)) {
@@ -204,8 +218,8 @@ export async function runMigrationWithEnrichment(
           ? raw.rating
           : null;
 
-      await backend.upsertLibraryEntry(userId, {
-        mediaKey: enriched.mediaKey,
+      rowsToInsert.push({
+        media: enriched,
         title: cleanTitle,
         mediaType,
         status: normalizeLegacyStatus(raw.status),
@@ -214,7 +228,6 @@ export async function runMigrationWithEnrichment(
         statusDate: preservedStatusDate,
         imgUrl: raw.imgUrl?.trim() || enriched.posterUrl,
         genres: enriched.genres,
-        skipFeedEvent: true,
       });
 
       existingKeys.add(enriched.mediaKey);
@@ -225,14 +238,20 @@ export async function runMigrationWithEnrichment(
       failedCount += 1;
     }
 
-    onProgress?.({
-      current: i + 1,
-      total,
-      currentTitle: cleanTitle,
-      importedCount,
-      enrichedCount,
-      skippedDuplicates,
-    });
+    if (!skipNetwork || (i + 1) % 25 === 0 || i + 1 === total) {
+      onProgress?.({
+        current: i + 1,
+        total,
+        currentTitle: cleanTitle,
+        importedCount,
+        enrichedCount,
+        skippedDuplicates,
+      });
+    }
+  }
+
+  if (rowsToInsert.length > 0) {
+    await backend.bulkImportLibraryEntries(userId, rowsToInsert);
   }
 
   return {

@@ -1,19 +1,7 @@
-import type { MediaItem, MediaType, PersonProfile } from "../types/models";
-import { makeAvatarSvg, SEED_MEDIA_ITEMS } from "../services/sandboxSeed";
+import type { MediaItem, PersonProfile } from "../types/models";
+import { makeAvatarSvg, makeSeedPosterSvg, SEED_MEDIA_ITEMS } from "../services/sandboxSeed";
 
-export function makePosterFallbackSvg(title: string, mediaType: MediaType): string {
-  const safeTitle = title.replace(/[<>&"']/g, "").slice(0, 28);
-  const accent =
-    mediaType === "Movie"
-      ? "#ff4757"
-      : mediaType === "TV-Show"
-        ? "#3498db"
-        : mediaType === "Anime"
-          ? "#9b59b6"
-          : "#2ecc71";
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600" viewBox="0 0 400 600"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#1e1e1e"/><stop offset="100%" stop-color="#121212"/></linearGradient></defs><rect width="400" height="600" fill="url(#g)"/><rect x="0" y="586" width="400" height="14" fill="${accent}"/><text x="200" y="270" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="18" font-weight="700" fill="${accent}">${mediaType.toUpperCase()}</text><text x="200" y="315" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="24" font-weight="700" fill="#ffffff">${safeTitle}</text></svg>`;
-  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
-}
+export const makePosterFallbackSvg = makeSeedPosterSvg;
 
 export const EXTRA_CURATED_MEDIA: MediaItem[] = [
   {
@@ -148,8 +136,8 @@ export const EXTRA_CURATED_MEDIA: MediaItem[] = [
     title: "Attack on Titan",
     overview:
       "Centuries ago, mankind was slaughtered to near extinction by monstrous humanoid creatures called Titans, forcing humans to hide behind enormous concentric walls.",
-    posterUrl: "https://cdn.myanimelist.net/images/anime/10/47347l.jpg",
-    backdropUrl: "https://cdn.myanimelist.net/images/anime/10/47347l.jpg",
+    posterUrl: makeSeedPosterSvg("Attack on Titan", "Anime", "2013 • 89 Episodes"),
+    backdropUrl: makeSeedPosterSvg("Attack on Titan", "Anime", "2013 • 89 Episodes"),
     releaseYear: "2013",
     runtimeOrMeta: "89 Episodes",
     communityScore: 4.8,
@@ -173,8 +161,8 @@ export const EXTRA_CURATED_MEDIA: MediaItem[] = [
     title: "Demon Slayer: Kimetsu no Yaiba",
     overview:
       "Ever since the death of his father, Tanjiro Kamado sets out to become a demon slayer to avenge his family and cure his sister Nezuko.",
-    posterUrl: "https://cdn.myanimelist.net/images/anime/1286/99889l.jpg",
-    backdropUrl: "https://cdn.myanimelist.net/images/anime/1286/99889l.jpg",
+    posterUrl: makeSeedPosterSvg("Demon Slayer", "Anime", "2019 • Fantasy"),
+    backdropUrl: makeSeedPosterSvg("Demon Slayer", "Anime", "2019 • Fantasy"),
     releaseYear: "2019",
     runtimeOrMeta: "55+ Episodes",
     communityScore: 4.6,
@@ -198,8 +186,8 @@ export const EXTRA_CURATED_MEDIA: MediaItem[] = [
     title: "Red Dead Redemption 2",
     overview:
       "America, 1899. Arthur Morgan and the Van der Linde gang are outlaws on the run, forced to rob, steal, and fight their way across the rugged heartland.",
-    posterUrl: "https://media.rawg.io/media/games/511/5118aff5091cb3efec399c808f8c598f.jpg",
-    backdropUrl: "https://media.rawg.io/media/games/511/5118aff5091cb3efec399c808f8c598f.jpg",
+    posterUrl: makeSeedPosterSvg("Red Dead Redemption 2", "Game", "2018 • Rockstar"),
+    backdropUrl: makeSeedPosterSvg("Red Dead Redemption 2", "Game", "2018 • Rockstar"),
     releaseYear: "2018",
     runtimeOrMeta: "Rockstar Games • 70h+",
     communityScore: 4.9,
@@ -223,8 +211,8 @@ export const EXTRA_CURATED_MEDIA: MediaItem[] = [
     title: "Hollow Knight",
     overview:
       "Forge your own path in Hollow Knight! An epic action adventure through a vast ruined kingdom of insects and heroes.",
-    posterUrl: "https://media.rawg.io/media/games/4cf/4cfc6b7f1850590a4634b08bfab308ab.jpg",
-    backdropUrl: "https://media.rawg.io/media/games/4cf/4cfc6b7f1850590a4634b08bfab308ab.jpg",
+    posterUrl: makeSeedPosterSvg("Hollow Knight", "Game", "2017 • Team Cherry"),
+    backdropUrl: makeSeedPosterSvg("Hollow Knight", "Game", "2017 • Team Cherry"),
     releaseYear: "2017",
     runtimeOrMeta: "Team Cherry • 40h+",
     communityScore: 4.8,
@@ -248,8 +236,8 @@ export const EXTRA_CURATED_MEDIA: MediaItem[] = [
     title: "God of War Ragnarök",
     overview:
       "Kratos and Atreus must journey to each of the Nine Realms in search of answers as Asgardian forces prepare for a prophesied battle that will end the world.",
-    posterUrl: "https://media.rawg.io/media/games/1c3/1c305096502c475c00276c827f0fd697.jpg",
-    backdropUrl: "https://media.rawg.io/media/games/1c3/1c305096502c475c00276c827f0fd697.jpg",
+    posterUrl: makeSeedPosterSvg("God of War Ragnarök", "Game", "2022 • Santa Monica"),
+    backdropUrl: makeSeedPosterSvg("God of War Ragnarök", "Game", "2022 • Santa Monica"),
     releaseYear: "2022",
     runtimeOrMeta: "Santa Monica Studio • 45h+",
     communityScore: 4.7,
@@ -299,7 +287,7 @@ export const CURATED_PEOPLE: Record<string, PersonProfile> = {
         externalId: "41494",
         mediaType: "Game",
         title: "Cyberpunk 2077",
-        posterUrl: "https://media.rawg.io/media/games/26d/26d4437715bee60138dab4a7c8c59c92.jpg",
+        posterUrl: makeSeedPosterSvg("Cyberpunk 2077", "Game", "2020 • Night City"),
         releaseYear: "2020",
         popularity: 94,
         role: "Johnny Silverhand (Voice & Motion)",
@@ -331,7 +319,7 @@ export const CURATED_PEOPLE: Record<string, PersonProfile> = {
         externalId: "326243",
         mediaType: "Game",
         title: "Elden Ring",
-        posterUrl: "https://media.rawg.io/media/games/b29/b294fdd866dcdb643e7bab370a55ce85.jpg",
+        posterUrl: makeSeedPosterSvg("Elden Ring", "Game", "2022 • FromSoftware"),
         releaseYear: "2022",
         popularity: 90,
         role: "Guest Narrator Tribute",
@@ -387,7 +375,7 @@ export const CURATED_PEOPLE: Record<string, PersonProfile> = {
     name: "Atsumi Tanezaki",
     biography:
       "Japanese voice actress acclaimed for voicing Frieren in Frieren: Beyond Journey's End, Anya Forger in Spy x Family, and Chise Hatori in The Ancient Magus' Bride.",
-    photoUrl: "https://cdn.myanimelist.net/images/voiceactors/3/77190.jpg",
+    photoUrl: makeAvatarSvg("AT", "#9b59b6"),
     birthday: "1990-09-27",
     birthplace: "Oita Prefecture, Japan",
     department: "Voice Acting",
@@ -397,7 +385,7 @@ export const CURATED_PEOPLE: Record<string, PersonProfile> = {
         externalId: "52991",
         mediaType: "Anime",
         title: "Frieren: Beyond Journey's End",
-        posterUrl: "https://cdn.myanimelist.net/images/anime/1015/138006l.jpg",
+        posterUrl: makeSeedPosterSvg("Frieren", "Anime", "2023 • Adventure"),
         releaseYear: "2023",
         popularity: 98,
         role: "Frieren (Voice)",

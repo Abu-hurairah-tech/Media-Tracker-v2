@@ -19,6 +19,25 @@ export function makeAvatarSvg(initials: string, bg: string): string {
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
+export function makeSeedPosterSvg(
+  title: string,
+  mediaType: "Movie" | "TV-Show" | "Anime" | "Game",
+  subtitle = "",
+): string {
+  const safeTitle = title.replace(/[<>&"']/g, "").slice(0, 26);
+  const safeSub = subtitle.replace(/[<>&"']/g, "").slice(0, 24);
+  const accent =
+    mediaType === "Movie"
+      ? "#ff4757"
+      : mediaType === "TV-Show"
+        ? "#3498db"
+        : mediaType === "Anime"
+          ? "#9b59b6"
+          : "#2ecc71";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600" viewBox="0 0 400 600"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#252529"/><stop offset="100%" stop-color="#111114"/></linearGradient><radialGradient id="s" cx="50%" cy="35%" r="55%"><stop offset="0%" stop-color="${accent}" stop-opacity="0.34"/><stop offset="100%" stop-color="${accent}" stop-opacity="0"/></radialGradient></defs><rect width="400" height="600" fill="url(#g)"/><rect width="400" height="600" fill="url(#s)"/><circle cx="200" cy="210" r="64" fill="none" stroke="${accent}" stroke-opacity="0.45" stroke-width="2"/><rect x="0" y="586" width="400" height="14" fill="${accent}"/><text x="200" y="216" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="16" font-weight="800" letter-spacing="2" fill="${accent}">${mediaType.toUpperCase()}</text><text x="200" y="325" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="25" font-weight="800" fill="#ffffff">${safeTitle}</text>${safeSub ? `<text x="200" y="362" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="600" fill="#a0a0a0">${safeSub}</text>` : ""}</svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
 export const PRESET_AVATARS: Array<{ label: string; url: string }> = [
   { label: "Crimson Film", url: makeAvatarSvg("MV", "#ff4757") },
   { label: "Electric Cyan", url: makeAvatarSvg("CC", "#3498db") },
@@ -144,8 +163,8 @@ export const SEED_MEDIA_ITEMS: MediaItem[] = [
     title: "Berserk",
     overview:
       "Guts, a wandering mercenary known as the Black Swordsman, crosses paths with Griffith and the Band of the Hawk in a brutal dark-fantasy medieval saga.",
-    posterUrl: "https://cdn.myanimelist.net/images/anime/1384/119988l.jpg",
-    backdropUrl: "https://cdn.myanimelist.net/images/anime/1384/119988l.jpg",
+    posterUrl: makeSeedPosterSvg("Berserk", "Anime", "1997 • Dark Fantasy"),
+    backdropUrl: makeSeedPosterSvg("Berserk", "Anime", "1997 • Dark Fantasy"),
     releaseYear: "1997",
     runtimeOrMeta: "25 Episodes",
     communityScore: 4.8,
@@ -157,7 +176,7 @@ export const SEED_MEDIA_ITEMS: MediaItem[] = [
         personId: "person:jikan-11",
         name: "Nobutoshi Canna",
         role: "Guts (Voice)",
-        photoUrl: "https://cdn.myanimelist.net/images/voiceactors/2/62834.jpg",
+        photoUrl: makeAvatarSvg("NC", "#9b59b6"),
       },
     ],
     similarKeys: ["Anime:41467", "Anime:52991"],
@@ -169,8 +188,8 @@ export const SEED_MEDIA_ITEMS: MediaItem[] = [
     title: "Frieren: Beyond Journey's End",
     overview:
       "After a ten-year quest to defeat the Demon King, elven mage Frieren embarks on a quiet, heartfelt journey to understand human connection and memory.",
-    posterUrl: "https://cdn.myanimelist.net/images/anime/1015/138006l.jpg",
-    backdropUrl: "https://cdn.myanimelist.net/images/anime/1015/138006l.jpg",
+    posterUrl: makeSeedPosterSvg("Frieren", "Anime", "2023 • Adventure"),
+    backdropUrl: makeSeedPosterSvg("Frieren", "Anime", "2023 • Adventure"),
     releaseYear: "2023",
     runtimeOrMeta: "28 Episodes",
     communityScore: 4.9,
@@ -182,7 +201,7 @@ export const SEED_MEDIA_ITEMS: MediaItem[] = [
         personId: "person:jikan-17215",
         name: "Atsumi Tanezaki",
         role: "Frieren (Voice)",
-        photoUrl: "https://cdn.myanimelist.net/images/voiceactors/3/77190.jpg",
+        photoUrl: makeAvatarSvg("AT", "#9b59b6"),
       },
     ],
     similarKeys: ["Anime:33", "Anime:41467"],
@@ -194,8 +213,8 @@ export const SEED_MEDIA_ITEMS: MediaItem[] = [
     title: "Bleach: Thousand-Year Blood War",
     overview:
       "The peace of the Soul Society is shattered as the Wandenreich launches an all-out war, forcing Ichigo Kurosaki to uncover his deepest origins.",
-    posterUrl: "https://cdn.myanimelist.net/images/anime/1908/135431l.jpg",
-    backdropUrl: "https://cdn.myanimelist.net/images/anime/1908/135431l.jpg",
+    posterUrl: makeSeedPosterSvg("Bleach: TYBW", "Anime", "2022 • Action"),
+    backdropUrl: makeSeedPosterSvg("Bleach: TYBW", "Anime", "2022 • Action"),
     releaseYear: "2022",
     runtimeOrMeta: "40+ Episodes",
     communityScore: 4.7,
@@ -207,7 +226,7 @@ export const SEED_MEDIA_ITEMS: MediaItem[] = [
         personId: "person:jikan-11",
         name: "Masakazu Morita",
         role: "Ichigo Kurosaki (Voice)",
-        photoUrl: "https://cdn.myanimelist.net/images/voiceactors/1/54705.jpg",
+        photoUrl: makeAvatarSvg("MM", "#9b59b6"),
       },
     ],
     similarKeys: ["Anime:33", "Anime:52991"],
@@ -275,10 +294,8 @@ export const SEED_MEDIA_ITEMS: MediaItem[] = [
     title: "Elden Ring",
     overview:
       "Rise, Tarnished, and be guided by grace to brandish the power of the Elden Ring and become an Elden Lord in the Lands Between.",
-    posterUrl:
-      "https://media.rawg.io/media/games/b29/b294fdd866dcdb643e7bab370a55ce85.jpg",
-    backdropUrl:
-      "https://media.rawg.io/media/games/b29/b294fdd866dcdb643e7bab370a55ce85.jpg",
+    posterUrl: makeSeedPosterSvg("Elden Ring", "Game", "2022 • FromSoftware"),
+    backdropUrl: makeSeedPosterSvg("Elden Ring", "Game", "2022 • FromSoftware"),
     releaseYear: "2022",
     runtimeOrMeta: "FromSoftware • 80h+",
     communityScore: 4.8,
@@ -309,10 +326,8 @@ export const SEED_MEDIA_ITEMS: MediaItem[] = [
     title: "Cyberpunk 2077",
     overview:
       "An open-world, action-adventure RPG set in Night City, a megalopolis obsessed with power, glamour, and body modification.",
-    posterUrl:
-      "https://media.rawg.io/media/games/26d/26d4437715bee60138dab4a7c8c59c92.jpg",
-    backdropUrl:
-      "https://media.rawg.io/media/games/26d/26d4437715bee60138dab4a7c8c59c92.jpg",
+    posterUrl: makeSeedPosterSvg("Cyberpunk 2077", "Game", "2020 • Night City"),
+    backdropUrl: makeSeedPosterSvg("Cyberpunk 2077", "Game", "2020 • Night City"),
     releaseYear: "2020",
     runtimeOrMeta: "CD PROJEKT RED • 50h+",
     communityScore: 4.4,
@@ -337,10 +352,8 @@ export const SEED_MEDIA_ITEMS: MediaItem[] = [
     title: "The Witcher 3: Wild Hunt",
     overview:
       "You are Geralt of Rivia, mercenary monster slayer, searching for Ciri across a war-torn continent of dark fantasy choices.",
-    posterUrl:
-      "https://media.rawg.io/media/games/618/618c2031a07bbff6b4f611f10b6bcdbc.jpg",
-    backdropUrl:
-      "https://media.rawg.io/media/games/618/618c2031a07bbff6b4f611f10b6bcdbc.jpg",
+    posterUrl: makeSeedPosterSvg("The Witcher 3", "Game", "2015 • Wild Hunt"),
+    backdropUrl: makeSeedPosterSvg("The Witcher 3", "Game", "2015 • Wild Hunt"),
     releaseYear: "2015",
     runtimeOrMeta: "CD PROJEKT RED • 100h+",
     communityScore: 4.9,
