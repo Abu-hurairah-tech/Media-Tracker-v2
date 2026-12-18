@@ -1,0 +1,1727 @@
+import { isSupabaseConfigured, supabase } from "../lib/supabase";
+import type {
+  ActivityComment,
+  ActivityEvent,
+  ActivityReaction,
+  AppNotification,
+  CustomList,
+  DiaryReview,
+  DirectRecommendation,
+  FavoriteSlot,
+  Friendship,
+  LibraryEntry,
+  ListItem,
+  MediaItem,
+  MediaStatus,
+  MediaType,
+  PrivacyLevel,
+  ReactionEmoji,
+  UserProfile,
+  WatchPoll,
+  WatchPollOption,
+} from "../types/models";
+import {
+  createInitialSandboxDb,
+  makeAvatarSvg,
+  type SandboxDatabase,
+} from "./sandboxSeed";
+
+const SANDBOX_DB_KEY = "mediavault_v2_sandbox_db";
+const REALTIME_CHANNEL = "mediavault_v2_realtime";
+
+const listeners = new Set<() => void>();
+let bc: BroadcastChannel | null = null;
+
+if (typeof window !== "undefined" && "BroadcastChannel" in window) {
+  try {
+    bc = new BroadcastChannel(REALTIME_CHANNEL);
+    bc.onmessage = () => {
+      listeners.forEach((fn) => fn());
+    };
+  } catch {
+    bc = null;
+  }
+}
+
+export function subscribeRealtime(callback: () => void): () => void {
+  listeners.add(callback);
+
+  if (isSupabaseConfigured && supabase) {
+    const channel = supabase
+      .channel("mediavault-realtime")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "activity_events" },
+        () => callback(),
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "activity_reactions" },
+        () => callback(),
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "activity_comments" },
+        () => callback(),
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "recommendations" },
+        () => callback(),
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "friendships" },
+        () => callback(),
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "notifications" },
+        () => callback(),
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "watch_poll_votes" },
+        () => callback(),
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "list_item_votes" },
+        () => callback(),
+      )
+      .subscribe();
+
+    return () => {
+      listeners.delete(callback);
+      void supabase?.removeChannel(channel);
+    };
+  }
+
+  return () => {
+    listeners.delete(callback);
+  };
+}
+
+function emitRealtime() {
+  listeners.forEach((fn) => fn());
+  try {
+    bc?.postMessage({ ts: Date.now() });
+  } catch {
+    // ignore
+  }
+}
+
+function loadSandboxDb(): SandboxDatabase {
+  try {
+    const raw = localStorage.getItem(SANDBOX_DB_KEY);
+    if (raw) {
+      return JSON.parse(raw) as SandboxDatabase;
+    }
+  } catch {
+    // fall through
+  }
+  const initial = createInitialSandboxDb();
+  saveSandboxDb(initial);
+  return initial;
+}
+
+function saveSandboxDb(db: SandboxDatabase) {
+  try {
+    localStorage.setItem(SANDBOX_DB_KEY, JSON.stringify(db));
+  } catch {
+    // ignore storage quota errors
+  }
+  emitRealtime();
+}
+
+function newId(prefix: string): string {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+    return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
+  }
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export function formatTodayDDMMYYYY(): string {
+  const today = new Date();
+  const dd = String(today.getDate()).padStart(2, "0");
+  const mm = String(today.getMonth() + 1).padStart(2, "0");
+  const yyyy = today.getFullYear();
+  return `${dd}/${mm}/${yyyy}`;
+}
+
+export function formatISODateToday(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function sanitizeUsername(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/^@/, "")
+    .replace(/[^a-z0-9_]/g, "");
+}
+
+function seedNewUserSocialConnections(db: SandboxDatabase, newUserId: string, displayName: string) {
+  const now = new Date().toISOString();
+  // Auto-connect @anya_forger as a starter friend + incoming request from @kenji_cinema + welcome movie suggestion from @sara_plays
+  db.friendships.push(
+    {
+      id: newId("fr"),
+      requesterId: "user-anya",
+      addresseeId: newUserId,
+      status: "accepted",
+      createdAt: now,
+    },
+    {
+      id: newId("fr"),
+      requesterId: "user-kenji",
+      addresseeId: newUserId,
+      status: "pending",
+      createdAt: now,
+    },
+  );
+
+  db.recommendations.push({
+    id: newId("rec"),
+    senderId: "user-anya",
+    recipientId: newUserId,
+    mediaKey: "Movie:438631",
+    mediaTitle: "Dune: Part Two",
+    mediaType: "Movie",
+    posterUrl: db.mediaCache["Movie:438631"]?.posterUrl || "",
+    note: `Welcome ${displayName}! Watch this tonight—insane sound design and scale.`,
+    status: "pending",
+    replyText: "",
+    createdAt: now,
+  });
+
+  db.notifications.push(
+    {
+      id: newId("notif"),
+      userId: newUserId,
+      actorId: "user-kenji",
+      notifType: "friend_request",
+      title: "@kenji_cinema sent you a friend request",
+      body: "Accept to compare Taste Match % and share watchlists.",
+      link: "/friends",
+      isRead: false,
+      createdAt: now,
+    },
+    {
+      id: newId("notif"),
+      userId: newUserId,
+      actorId: "user-anya",
+      notifType: "recommendation",
+      title: "@anya_forger suggested Dune: Part Two",
+      body: "Check your Recommendations Inbox to add it to your watchlist.",
+      link: "/friends?tab=inbox",
+      isRead: false,
+      createdAt: now,
+    },
+  );
+}
+
+// =============================================================================
+// UNIFIED BACKEND API (SUPABASE + LOCAL CLOUD SANDBOX ADAPTER)
+// =============================================================================
+
+export const backend = {
+  isCloudSupabase: isSupabaseConfigured,
+
+  async getCurrentSessionProfile(): Promise<UserProfile | null> {
+    if (isSupabaseConfigured && supabase) {
+      const { data } = await supabase.auth.getSession();
+      const user = data.session?.user;
+      if (!user) return null;
+      const { data: prof } = await supabase
+        .from("profiles")
+        .select("*")
+        .eq("id", user.id)
+        .single();
+      if (!prof) return null;
+      return mapDbProfile(prof, user.email);
+    }
+
+    const db = loadSandboxDb();
+    if (!db.activeUserId) return null;
+    const found = db.users.find((u) => u.id === db.activeUserId);
+    if (!found) return null;
+    const { password: _pw, ...safe } = found;
+    return safe;
+  },
+
+  async signUp(params: {
+    email: string;
+    password: string;
+    username: string;
+    displayName: string;
+  }): Promise<UserProfile> {
+    const cleanUsername = sanitizeUsername(params.username);
+    if (cleanUsername.length < 3) {
+      throw new Error("Username must be at least 3 letters, numbers, or underscores.");
+    }
+
+    if (isSupabaseConfigured && supabase) {
+      const { data: existing } = await supabase
+        .from("profiles")
+        .select("id")
+        .eq("username", cleanUsername)
+        .maybeSingle();
+      if (existing) throw new Error(`@${cleanUsername} is already taken.`);
+
+      const { data, error } = await supabase.auth.signUp({
+        email: params.email.trim(),
+        password: params.password,
+        options: {
+          data: {
+            username: cleanUsername,
+            display_name: params.displayName.trim() || cleanUsername,
+          },
+        },
+      });
+      if (error) throw new Error(error.message);
+      if (!data.user) throw new Error("Signup succeeded—please check your email to confirm.");
+      const prof = await this.getCurrentSessionProfile();
+      if (prof) return prof;
+      return {
+        id: data.user.id,
+        username: cleanUsername,
+        displayName: params.displayName.trim() || cleanUsername,
+        email: params.email.trim(),
+        avatarUrl: makeAvatarSvg(cleanUsername.slice(0, 2).toUpperCase(), "#ff4757"),
+        bio: "",
+        privacyLevel: "public",
+        favoriteFour: [],
+        inviteCode: data.user.id.slice(0, 8).toUpperCase(),
+        createdAt: new Date().toISOString(),
+      };
+    }
+
+    const db = loadSandboxDb();
+    const emailLower = params.email.trim().toLowerCase();
+    if (db.users.some((u) => u.username.toLowerCase() === cleanUsername)) {
+      throw new Error(`@${cleanUsername} is already taken.`);
+    }
+    if (db.users.some((u) => (u.email || "").toLowerCase() === emailLower)) {
+      throw new Error("An account with this email already exists.");
+    }
+
+    const newUser: UserProfile & { password?: string } = {
+      id: newId("user"),
+      username: cleanUsername,
+      displayName: params.displayName.trim() || cleanUsername,
+      email: emailLower,
+      password: params.password,
+      avatarUrl: makeAvatarSvg(
+        (params.displayName.trim() || cleanUsername).slice(0, 2).toUpperCase(),
+        "#ff4757",
+      ),
+      bio: "Tracking cinema, anime, series & games on MediaVault v2.",
+      privacyLevel: "public",
+      favoriteFour: [],
+      inviteCode: Math.random().toString(36).slice(2, 8).toUpperCase(),
+      createdAt: new Date().toISOString(),
+    };
+
+    db.users.push(newUser);
+    db.activeUserId = newUser.id;
+    seedNewUserSocialConnections(db, newUser.id, newUser.displayName);
+    saveSandboxDb(db);
+    const { password: _pw, ...safe } = newUser;
+    return safe;
+  },
+
+  async signIn(emailOrUsername: string, password: string): Promise<UserProfile> {
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: emailOrUsername.trim(),
+        password,
+      });
+      if (error) throw new Error(error.message);
+      if (!data.user) throw new Error("Unable to sign in.");
+      const prof = await this.getCurrentSessionProfile();
+      if (!prof) throw new Error("Profile record not found.");
+      return prof;
+    }
+
+    const db = loadSandboxDb();
+    const needle = emailOrUsername.trim().toLowerCase().replace(/^@/, "");
+    const found = db.users.find(
+      (u) =>
+        (u.email || "").toLowerCase() === needle ||
+        u.username.toLowerCase() === needle,
+    );
+    if (!found) {
+      throw new Error("Account not found. Try signing up or using a demo account.");
+    }
+    if (found.password && found.password !== password) {
+      throw new Error("Incorrect password.");
+    }
+    db.activeUserId = found.id;
+    saveSandboxDb(db);
+    const { password: _pw, ...safe } = found;
+    return safe;
+  },
+
+  async signInDemo(userId = "user-anya"): Promise<UserProfile> {
+    if (isSupabaseConfigured) {
+      throw new Error("Demo quick-sign-in is only available in Local Sandbox mode.");
+    }
+    const db = loadSandboxDb();
+    const target = db.users.find((u) => u.id === userId) || db.users[0];
+    db.activeUserId = target.id;
+    saveSandboxDb(db);
+    const { password: _pw, ...safe } = target;
+    return safe;
+  },
+
+  async requestPasswordReset(email: string): Promise<void> {
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim());
+      if (error) throw new Error(error.message);
+      return;
+    }
+    const db = loadSandboxDb();
+    const found = db.users.find(
+      (u) => (u.email || "").toLowerCase() === email.trim().toLowerCase(),
+    );
+    if (!found) {
+      throw new Error("No local account matches that email.");
+    }
+  },
+
+  async signOut(): Promise<void> {
+    if (isSupabaseConfigured && supabase) {
+      await supabase.auth.signOut();
+      return;
+    }
+    const db = loadSandboxDb();
+    db.activeUserId = null;
+    saveSandboxDb(db);
+  },
+
+  async updateProfile(
+    userId: string,
+    updates: Partial<
+      Pick<
+        UserProfile,
+        "displayName" | "bio" | "avatarUrl" | "privacyLevel" | "favoriteFour" | "username"
+      >
+    >,
+  ): Promise<UserProfile> {
+    if (updates.username) {
+      updates.username = sanitizeUsername(updates.username);
+    }
+
+    if (isSupabaseConfigured && supabase) {
+      const payload: Record<string, unknown> = {};
+      if (updates.displayName !== undefined) payload.display_name = updates.displayName;
+      if (updates.bio !== undefined) payload.bio = updates.bio;
+      if (updates.avatarUrl !== undefined) payload.avatar_url = updates.avatarUrl;
+      if (updates.privacyLevel !== undefined) payload.privacy_level = updates.privacyLevel;
+      if (updates.favoriteFour !== undefined) payload.favorite_four = updates.favoriteFour;
+      if (updates.username !== undefined) payload.username = updates.username;
+      const { data, error } = await supabase
+        .from("profiles")
+        .update(payload)
+        .eq("id", userId)
+        .select("*")
+        .single();
+      if (error) throw new Error(error.message);
+      return mapDbProfile(data);
+    }
+
+    const db = loadSandboxDb();
+    const idx = db.users.findIndex((u) => u.id === userId);
+    if (idx === -1) throw new Error("Profile not found.");
+    if (
+      updates.username &&
+      db.users.some((u) => u.id !== userId && u.username.toLowerCase() === updates.username)
+    ) {
+      throw new Error(`@${updates.username} is already taken.`);
+    }
+    db.users[idx] = { ...db.users[idx], ...updates };
+    saveSandboxDb(db);
+    const { password: _pw, ...safe } = db.users[idx];
+    return safe;
+  },
+
+  async uploadAvatarFile(userId: string, file: File): Promise<string> {
+    if (isSupabaseConfigured && supabase) {
+      const ext = file.name.split(".").pop() || "png";
+      const filePath = `${userId}/${Date.now()}.${ext}`;
+      const { error } = await supabase.storage
+        .from("avatars")
+        .upload(filePath, file, { upsert: true });
+      if (error) throw new Error(error.message);
+      const { data } = supabase.storage.from("avatars").getPublicUrl(filePath);
+      return data.publicUrl;
+    }
+
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(new Error("Failed to read avatar image file."));
+      reader.readAsDataURL(file);
+    });
+  },
+
+  async listAllProfiles(): Promise<UserProfile[]> {
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase.from("profiles").select("*").order("username");
+      if (error) return [];
+      return (data || []).map((p) => mapDbProfile(p));
+    }
+    const db = loadSandboxDb();
+    return db.users.map(({ password: _pw, ...safe }) => safe);
+  },
+
+  async searchProfiles(query: string): Promise<UserProfile[]> {
+    const q = query.trim().toLowerCase().replace(/^@/, "");
+    const all = await this.listAllProfiles();
+    if (!q) return all;
+    return all.filter(
+      (u) =>
+        u.username.toLowerCase().includes(q) ||
+        u.displayName.toLowerCase().includes(q),
+    );
+  },
+
+  async getProfileByUsername(username: string): Promise<UserProfile | null> {
+    const clean = sanitizeUsername(username);
+    const all = await this.listAllProfiles();
+    return all.find((u) => u.username.toLowerCase() === clean) || null;
+  },
+
+  async upsertMediaCache(items: MediaItem[]): Promise<void> {
+    if (items.length === 0) return;
+    if (isSupabaseConfigured && supabase) {
+      const rows = items.map((m) => ({
+        media_key: m.mediaKey,
+        external_id: m.externalId,
+        media_type: m.mediaType,
+        title: m.title,
+        overview: m.overview,
+        poster_url: m.posterUrl,
+        backdrop_url: m.backdropUrl,
+        release_year: m.releaseYear,
+        runtime_or_meta: m.runtimeOrMeta,
+        community_score: m.communityScore,
+        youtube_trailer_key: m.youtubeTrailerKey,
+        genres: m.genres,
+        platforms: m.platforms,
+        cast_crew: m.castCrew,
+        similar_keys: m.similarKeys,
+      }));
+      await supabase.from("media_cache").upsert(rows, { onConflict: "media_key" });
+      return;
+    }
+
+    const db = loadSandboxDb();
+    items.forEach((item) => {
+      db.mediaCache[item.mediaKey] = item;
+    });
+    saveSandboxDb(db);
+  },
+
+  async getCachedMedia(mediaKey: string): Promise<MediaItem | null> {
+    if (isSupabaseConfigured && supabase) {
+      const { data } = await supabase
+        .from("media_cache")
+        .select("*")
+        .eq("media_key", mediaKey)
+        .maybeSingle();
+      if (!data) return null;
+      return mapDbMedia(data);
+    }
+    const db = loadSandboxDb();
+    return db.mediaCache[mediaKey] || null;
+  },
+
+  async getUserLibrary(userId: string): Promise<LibraryEntry[]> {
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase
+        .from("user_library")
+        .select("*")
+        .eq("user_id", userId)
+        .order("updated_at", { ascending: false });
+      if (error || !data) return [];
+      return data.map(mapDbLibraryEntry);
+    }
+
+    const db = loadSandboxDb();
+    return db.library
+      .filter((e) => e.userId === userId)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  },
+
+  async upsertLibraryEntry(
+    userId: string,
+    payload: {
+      mediaKey: string;
+      title: string;
+      mediaType: MediaType;
+      status: MediaStatus;
+      liked?: boolean;
+      rating?: number | null;
+      dateAdded?: string;
+      statusDate?: string;
+      imgUrl?: string;
+      genres?: string[];
+      skipFeedEvent?: boolean;
+    },
+  ): Promise<LibraryEntry> {
+    const today = formatTodayDDMMYYYY();
+    const now = new Date().toISOString();
+
+    if (isSupabaseConfigured && supabase) {
+      const { data: existing } = await supabase
+        .from("user_library")
+        .select("*")
+        .eq("user_id", userId)
+        .eq("media_key", payload.mediaKey)
+        .maybeSingle();
+
+      const upsertRow = {
+        user_id: userId,
+        media_key: payload.mediaKey,
+        title: payload.title,
+        media_type: payload.mediaType,
+        status: payload.status,
+        liked: payload.liked ?? existing?.liked ?? false,
+        rating: payload.rating !== undefined ? payload.rating : (existing?.rating ?? null),
+        date_added: payload.dateAdded || existing?.date_added || today,
+        status_date: payload.statusDate || existing?.status_date || today,
+        img_url: payload.imgUrl ?? existing?.img_url ?? "",
+        genres: payload.genres ?? existing?.genres ?? [],
+        updated_at: now,
+      };
+
+      const { data, error } = await supabase
+        .from("user_library")
+        .upsert(upsertRow, { onConflict: "user_id,media_key" })
+        .select("*")
+        .single();
+      if (error) throw new Error(error.message);
+
+      if (!payload.skipFeedEvent) {
+        await supabase.from("activity_events").insert({
+          user_id: userId,
+          event_type: payload.rating ? "rated" : payload.liked ? "liked" : "logged",
+          media_key: payload.mediaKey,
+          media_title: payload.title,
+          media_type: payload.mediaType,
+          poster_url: upsertRow.img_url,
+          rating: upsertRow.rating,
+          summary: payload.rating
+            ? `Rated ${payload.title} ${payload.rating.toFixed(1)}★ (${payload.status})`
+            : `${payload.status} ${payload.title}`,
+          has_spoilers: false,
+        });
+      }
+      return mapDbLibraryEntry(data);
+    }
+
+    const db = loadSandboxDb();
+    const idx = db.library.findIndex(
+      (e) => e.userId === userId && e.mediaKey === payload.mediaKey,
+    );
+    const prev = idx >= 0 ? db.library[idx] : undefined;
+    const entry: LibraryEntry = {
+      id: prev?.id || newId("lib"),
+      userId,
+      mediaKey: payload.mediaKey,
+      title: payload.title,
+      mediaType: payload.mediaType,
+      status: payload.status,
+      liked: payload.liked ?? prev?.liked ?? false,
+      rating: payload.rating !== undefined ? payload.rating : (prev?.rating ?? null),
+      dateAdded: payload.dateAdded || prev?.dateAdded || today,
+      statusDate: payload.statusDate || prev?.statusDate || today,
+      imgUrl: payload.imgUrl ?? prev?.imgUrl ?? "",
+      genres: payload.genres ?? prev?.genres ?? [],
+      updatedAt: now,
+    };
+
+    if (idx >= 0) {
+      db.library[idx] = entry;
+    } else {
+      db.library.unshift(entry);
+    }
+
+    if (!payload.skipFeedEvent) {
+      db.activityEvents.unshift({
+        id: newId("act"),
+        userId,
+        eventType: entry.rating ? "rated" : entry.liked ? "liked" : "logged",
+        mediaKey: entry.mediaKey,
+        mediaTitle: entry.title,
+        mediaType: entry.mediaType,
+        posterUrl: entry.imgUrl,
+        rating: entry.rating,
+        summary: entry.rating
+          ? `Rated ${entry.title} ${entry.rating.toFixed(1)}★ (${entry.status})`
+          : `${entry.status} — ${entry.title}`,
+        hasSpoilers: false,
+        createdAt: now,
+      });
+    }
+
+    saveSandboxDb(db);
+    return entry;
+  },
+
+  async deleteLibraryEntry(userId: string, entryId: string): Promise<void> {
+    if (isSupabaseConfigured && supabase) {
+      await supabase
+        .from("user_library")
+        .delete()
+        .eq("id", entryId)
+        .eq("user_id", userId);
+      return;
+    }
+    const db = loadSandboxDb();
+    db.library = db.library.filter(
+      (e) => !(e.id === entryId && e.userId === userId),
+    );
+    saveSandboxDb(db);
+  },
+
+  async getReviewsForUser(userId: string): Promise<DiaryReview[]> {
+    if (isSupabaseConfigured && supabase) {
+      const { data } = await supabase
+        .from("diary_reviews")
+        .select("*")
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false });
+      return (data || []).map(mapDbReview);
+    }
+    const db = loadSandboxDb();
+    return db.reviews
+      .filter((r) => r.userId === userId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  },
+
+  async getReviewsForMedia(mediaKey: string): Promise<DiaryReview[]> {
+    if (isSupabaseConfigured && supabase) {
+      const { data } = await supabase
+        .from("diary_reviews")
+        .select("*")
+        .eq("media_key", mediaKey)
+        .order("created_at", { ascending: false });
+      return (data || []).map(mapDbReview);
+    }
+    const db = loadSandboxDb();
+    return db.reviews
+      .filter((r) => r.mediaKey === mediaKey)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  },
+
+  async addDiaryReview(
+    userId: string,
+    payload: {
+      mediaKey: string;
+      mediaTitle: string;
+      mediaType: MediaType;
+      posterUrl: string;
+      rating: number | null;
+      reviewText: string;
+      hasSpoilers: boolean;
+      rewatchCount: number;
+      loggedDate: string;
+      genres?: string[];
+    },
+  ): Promise<DiaryReview> {
+    const now = new Date().toISOString();
+    // Ensure title is also marked Completed in library with rating
+    const parts = payload.loggedDate.split("-");
+    const formattedDate =
+      parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : formatTodayDDMMYYYY();
+
+    await this.upsertLibraryEntry(userId, {
+      mediaKey: payload.mediaKey,
+      title: payload.mediaTitle,
+      mediaType: payload.mediaType,
+      status: "Completed",
+      rating: payload.rating,
+      statusDate: formattedDate,
+      imgUrl: payload.posterUrl,
+      genres: payload.genres || [],
+      skipFeedEvent: true,
+    });
+
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase
+        .from("diary_reviews")
+        .insert({
+          user_id: userId,
+          media_key: payload.mediaKey,
+          media_title: payload.mediaTitle,
+          media_type: payload.mediaType,
+          poster_url: payload.posterUrl,
+          rating: payload.rating,
+          review_text: payload.reviewText,
+          has_spoilers: payload.hasSpoilers,
+          rewatch_count: payload.rewatchCount,
+          logged_date: payload.loggedDate,
+        })
+        .select("*")
+        .single();
+      if (error) throw new Error(error.message);
+
+      await supabase.from("activity_events").insert({
+        user_id: userId,
+        event_type: "reviewed",
+        media_key: payload.mediaKey,
+        media_title: payload.mediaTitle,
+        media_type: payload.mediaType,
+        poster_url: payload.posterUrl,
+        rating: payload.rating,
+        summary: payload.reviewText || `Logged ${payload.mediaTitle}`,
+        has_spoilers: payload.hasSpoilers,
+      });
+
+      return mapDbReview(data);
+    }
+
+    const db = loadSandboxDb();
+    const review: DiaryReview = {
+      id: newId("rev"),
+      userId,
+      mediaKey: payload.mediaKey,
+      mediaTitle: payload.mediaTitle,
+      mediaType: payload.mediaType,
+      posterUrl: payload.posterUrl,
+      rating: payload.rating,
+      reviewText: payload.reviewText,
+      hasSpoilers: payload.hasSpoilers,
+      rewatchCount: payload.rewatchCount,
+      loggedDate: payload.loggedDate,
+      createdAt: now,
+    };
+    db.reviews.unshift(review);
+    db.activityEvents.unshift({
+      id: newId("act"),
+      userId,
+      eventType: "reviewed",
+      mediaKey: payload.mediaKey,
+      mediaTitle: payload.mediaTitle,
+      mediaType: payload.mediaType,
+      posterUrl: payload.posterUrl,
+      rating: payload.rating,
+      summary:
+        payload.reviewText.trim() ||
+        `Logged ${payload.mediaTitle}${payload.rating ? ` (${payload.rating.toFixed(1)}★)` : ""}`,
+      hasSpoilers: payload.hasSpoilers,
+      createdAt: now,
+    });
+    saveSandboxDb(db);
+    return review;
+  },
+
+  // =========================================================================
+  // LISTS & COLLABORATIVE PLAYLISTS
+  // =========================================================================
+  async getLists(): Promise<CustomList[]> {
+    if (isSupabaseConfigured && supabase) {
+      const { data } = await supabase
+        .from("custom_lists")
+        .select("*, list_collaborators(user_id)")
+        .order("created_at", { ascending: false });
+      return (data || []).map((row) => ({
+        id: row.id,
+        ownerId: row.owner_id,
+        title: row.title,
+        description: row.description,
+        isPublic: row.is_public,
+        isCollaborative: row.is_collaborative,
+        collaboratorIds: (row.list_collaborators || []).map(
+          (c: { user_id: string }) => c.user_id,
+        ),
+        clonedFromId: row.cloned_from_id ?? undefined,
+        createdAt: row.created_at,
+      }));
+    }
+    const db = loadSandboxDb();
+    return [...db.lists].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  },
+
+  async getListItems(listId: string): Promise<ListItem[]> {
+    if (isSupabaseConfigured && supabase) {
+      const { data } = await supabase
+        .from("list_items")
+        .select("*, list_item_votes(user_id)")
+        .eq("list_id", listId)
+        .order("position", { ascending: true });
+      return (data || []).map((row) => ({
+        id: row.id,
+        listId: row.list_id,
+        mediaKey: row.media_key,
+        addedBy: row.added_by,
+        note: row.note,
+        position: row.position,
+        upvoteUserIds: (row.list_item_votes || []).map(
+          (v: { user_id: string }) => v.user_id,
+        ),
+        createdAt: row.created_at,
+      }));
+    }
+    const db = loadSandboxDb();
+    return db.listItems
+      .filter((i) => i.listId === listId)
+      .sort((a, b) => b.upvoteUserIds.length - a.upvoteUserIds.length);
+  },
+
+  async createList(
+    ownerId: string,
+    payload: {
+      title: string;
+      description: string;
+      isPublic: boolean;
+      isCollaborative: boolean;
+      collaboratorIds?: string[];
+    },
+  ): Promise<CustomList> {
+    const now = new Date().toISOString();
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase
+        .from("custom_lists")
+        .insert({
+          owner_id: ownerId,
+          title: payload.title,
+          description: payload.description,
+          is_public: payload.isPublic,
+          is_collaborative: payload.isCollaborative,
+        })
+        .select("*")
+        .single();
+      if (error) throw new Error(error.message);
+
+      if (payload.collaboratorIds?.length) {
+        await supabase.from("list_collaborators").insert(
+          payload.collaboratorIds.map((uid) => ({
+            list_id: data.id,
+            user_id: uid,
+          })),
+        );
+      }
+      return {
+        id: data.id,
+        ownerId: data.owner_id,
+        title: data.title,
+        description: data.description,
+        isPublic: data.is_public,
+        isCollaborative: data.is_collaborative,
+        collaboratorIds: payload.collaboratorIds || [],
+        createdAt: data.created_at,
+      };
+    }
+
+    const db = loadSandboxDb();
+    const list: CustomList = {
+      id: newId("list"),
+      ownerId,
+      title: payload.title.trim(),
+      description: payload.description.trim(),
+      isPublic: payload.isPublic,
+      isCollaborative: payload.isCollaborative,
+      collaboratorIds: payload.collaboratorIds || [],
+      createdAt: now,
+    };
+    db.lists.unshift(list);
+    (payload.collaboratorIds || []).forEach((cid) => {
+      db.notifications.unshift({
+        id: newId("notif"),
+        userId: cid,
+        actorId: ownerId,
+        notifType: "list_invite",
+        title: `Invited to collaborative playlist "${list.title}"`,
+        body: "Add titles and upvote picks together.",
+        link: `/lists/${list.id}`,
+        isRead: false,
+        createdAt: now,
+      });
+    });
+    saveSandboxDb(db);
+    return list;
+  },
+
+  async addItemToList(
+    listId: string,
+    media: MediaItem,
+    addedBy: string,
+    note = "",
+  ): Promise<void> {
+    await this.upsertMediaCache([media]);
+    if (isSupabaseConfigured && supabase) {
+      await supabase.from("list_items").upsert(
+        {
+          list_id: listId,
+          media_key: media.mediaKey,
+          added_by: addedBy,
+          note,
+        },
+        { onConflict: "list_id,media_key" },
+      );
+      return;
+    }
+
+    const db = loadSandboxDb();
+    const exists = db.listItems.some(
+      (i) => i.listId === listId && i.mediaKey === media.mediaKey,
+    );
+    if (exists) return;
+    db.listItems.push({
+      id: newId("li"),
+      listId,
+      mediaKey: media.mediaKey,
+      addedBy,
+      note,
+      position: db.listItems.filter((i) => i.listId === listId).length,
+      upvoteUserIds: [addedBy],
+      createdAt: new Date().toISOString(),
+    });
+    saveSandboxDb(db);
+  },
+
+  async removeItemFromList(listItemId: string): Promise<void> {
+    if (isSupabaseConfigured && supabase) {
+      await supabase.from("list_items").delete().eq("id", listItemId);
+      return;
+    }
+    const db = loadSandboxDb();
+    db.listItems = db.listItems.filter((i) => i.id !== listItemId);
+    saveSandboxDb(db);
+  },
+
+  async toggleListItemUpvote(listItemId: string, userId: string): Promise<void> {
+    if (isSupabaseConfigured && supabase) {
+      const { data } = await supabase
+        .from("list_item_votes")
+        .select("*")
+        .eq("list_item_id", listItemId)
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (data) {
+        await supabase
+          .from("list_item_votes")
+          .delete()
+          .eq("list_item_id", listItemId)
+          .eq("user_id", userId);
+      } else {
+        await supabase
+          .from("list_item_votes")
+          .insert({ list_item_id: listItemId, user_id: userId });
+      }
+      return;
+    }
+
+    const db = loadSandboxDb();
+    const item = db.listItems.find((i) => i.id === listItemId);
+    if (!item) return;
+    if (item.upvoteUserIds.includes(userId)) {
+      item.upvoteUserIds = item.upvoteUserIds.filter((id) => id !== userId);
+    } else {
+      item.upvoteUserIds.push(userId);
+    }
+    saveSandboxDb(db);
+  },
+
+  async cloneList(sourceListId: string, newOwnerId: string): Promise<CustomList> {
+    const lists = await this.getLists();
+    const source = lists.find((l) => l.id === sourceListId);
+    if (!source) throw new Error("Source playlist not found.");
+    const items = await this.getListItems(sourceListId);
+    const created = await this.createList(newOwnerId, {
+      title: `${source.title} (Cloned)`,
+      description: source.description,
+      isPublic: true,
+      isCollaborative: false,
+    });
+    for (const item of items) {
+      const cached = await this.getCachedMedia(item.mediaKey);
+      if (cached) {
+        await this.addItemToList(created.id, cached, newOwnerId, item.note);
+      }
+    }
+    return created;
+  },
+
+  // =========================================================================
+  // FRIENDSHIPS, ACTIVITY FEED, REACTIONS, COMMENTS, RECS, POLLS, NOTIFS
+  // =========================================================================
+  async getFriendshipsForUser(userId: string): Promise<Friendship[]> {
+    if (isSupabaseConfigured && supabase) {
+      const { data } = await supabase
+        .from("friendships")
+        .select("*")
+        .or(`requester_id.eq.${userId},addressee_id.eq.${userId}`);
+      return (data || []).map((f) => ({
+        id: f.id,
+        requesterId: f.requester_id,
+        addresseeId: f.addressee_id,
+        status: f.status,
+        createdAt: f.created_at,
+      }));
+    }
+    const db = loadSandboxDb();
+    return db.friendships.filter(
+      (f) => f.requesterId === userId || f.addresseeId === userId,
+    );
+  },
+
+  async sendFriendRequest(requesterId: string, addresseeId: string): Promise<void> {
+    if (requesterId === addresseeId) return;
+    const now = new Date().toISOString();
+    if (isSupabaseConfigured && supabase) {
+      await supabase.from("friendships").insert({
+        requester_id: requesterId,
+        addressee_id: addresseeId,
+        status: "pending",
+      });
+      await supabase.from("notifications").insert({
+        user_id: addresseeId,
+        actor_id: requesterId,
+        notif_type: "friend_request",
+        title: "New friend request",
+        body: "Accept to compare taste compatibility & share watchlists.",
+        link: "/friends",
+      });
+      return;
+    }
+
+    const db = loadSandboxDb();
+    const existing = db.friendships.find(
+      (f) =>
+        (f.requesterId === requesterId && f.addresseeId === addresseeId) ||
+        (f.requesterId === addresseeId && f.addresseeId === requesterId),
+    );
+    if (existing) {
+      if (existing.status === "declined") existing.status = "pending";
+      saveSandboxDb(db);
+      return;
+    }
+    db.friendships.push({
+      id: newId("fr"),
+      requesterId,
+      addresseeId,
+      status: "pending",
+      createdAt: now,
+    });
+    const reqUser = db.users.find((u) => u.id === requesterId);
+    db.notifications.unshift({
+      id: newId("notif"),
+      userId: addresseeId,
+      actorId: requesterId,
+      notifType: "friend_request",
+      title: `@${reqUser?.username || "someone"} sent you a friend request`,
+      body: "Visit Friends to accept or decline.",
+      link: "/friends",
+      isRead: false,
+      createdAt: now,
+    });
+    saveSandboxDb(db);
+  },
+
+  async respondFriendRequest(
+    friendshipId: string,
+    status: "accepted" | "declined",
+    responderId: string,
+  ): Promise<void> {
+    const now = new Date().toISOString();
+    if (isSupabaseConfigured && supabase) {
+      const { data } = await supabase
+        .from("friendships")
+        .update({ status })
+        .eq("id", friendshipId)
+        .select("*")
+        .single();
+      if (data && status === "accepted") {
+        await supabase.from("notifications").insert({
+          user_id: data.requester_id,
+          actor_id: responderId,
+          notif_type: "friend_accept",
+          title: "Friend request accepted!",
+          body: "You can now compare Taste Match % and share watchlists.",
+          link: "/friends",
+        });
+      }
+      return;
+    }
+
+    const db = loadSandboxDb();
+    const f = db.friendships.find((item) => item.id === friendshipId);
+    if (!f) return;
+    f.status = status;
+    if (status === "accepted") {
+      const responder = db.users.find((u) => u.id === responderId);
+      db.notifications.unshift({
+        id: newId("notif"),
+        userId: f.requesterId,
+        actorId: responderId,
+        notifType: "friend_accept",
+        title: `@${responder?.username || "friend"} accepted your friend request`,
+        body: "Check out their Favorite 4 and Taste Match %!",
+        link: responder ? `/u/${responder.username}` : "/friends",
+        isRead: false,
+        createdAt: now,
+      });
+    }
+    saveSandboxDb(db);
+  },
+
+  async getActivityFeed(viewerId: string | null): Promise<{
+    events: ActivityEvent[];
+    reactions: ActivityReaction[];
+    comments: ActivityComment[];
+  }> {
+    if (isSupabaseConfigured && supabase) {
+      const [evRes, rxRes, cmRes] = await Promise.all([
+        supabase
+          .from("activity_events")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .limit(40),
+        supabase.from("activity_reactions").select("*"),
+        supabase
+          .from("activity_comments")
+          .select("*")
+          .order("created_at", { ascending: true }),
+      ]);
+      return {
+        events: (evRes.data || []).map((e) => ({
+          id: e.id,
+          userId: e.user_id,
+          eventType: e.event_type,
+          mediaKey: e.media_key,
+          mediaTitle: e.media_title,
+          mediaType: e.media_type ?? undefined,
+          posterUrl: e.poster_url,
+          rating: e.rating,
+          summary: e.summary,
+          hasSpoilers: e.has_spoilers,
+          createdAt: e.created_at,
+        })),
+        reactions: (rxRes.data || []).map((r) => ({
+          eventId: r.event_id,
+          userId: r.user_id,
+          emoji: r.emoji,
+        })),
+        comments: (cmRes.data || []).map((c) => ({
+          id: c.id,
+          eventId: c.event_id,
+          userId: c.user_id,
+          parentCommentId: c.parent_comment_id,
+          body: c.body,
+          hasSpoilers: c.has_spoilers,
+          createdAt: c.created_at,
+        })),
+      };
+    }
+
+    const db = loadSandboxDb();
+    const visibleUserIds = new Set<string>();
+    const acceptedFriends = new Set<string>();
+    if (viewerId) {
+      visibleUserIds.add(viewerId);
+      db.friendships
+        .filter(
+          (f) =>
+            f.status === "accepted" &&
+            (f.requesterId === viewerId || f.addresseeId === viewerId),
+        )
+        .forEach((f) => {
+          acceptedFriends.add(
+            f.requesterId === viewerId ? f.addresseeId : f.requesterId,
+          );
+        });
+    }
+    db.users.forEach((u) => {
+      if (u.privacyLevel === "public" || acceptedFriends.has(u.id)) {
+        visibleUserIds.add(u.id);
+      }
+    });
+
+    return {
+      events: db.activityEvents
+        .filter((e) => visibleUserIds.has(e.userId))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+      reactions: [...db.reactions],
+      comments: [...db.comments].sort((a, b) =>
+        a.createdAt.localeCompare(b.createdAt),
+      ),
+    };
+  },
+
+  async toggleReaction(
+    eventId: string,
+    userId: string,
+    emoji: ReactionEmoji,
+  ): Promise<void> {
+    const now = new Date().toISOString();
+    if (isSupabaseConfigured && supabase) {
+      const { data } = await supabase
+        .from("activity_reactions")
+        .select("*")
+        .eq("event_id", eventId)
+        .eq("user_id", userId)
+        .eq("emoji", emoji)
+        .maybeSingle();
+      if (data) {
+        await supabase
+          .from("activity_reactions")
+          .delete()
+          .eq("event_id", eventId)
+          .eq("user_id", userId)
+          .eq("emoji", emoji);
+      } else {
+        await supabase
+          .from("activity_reactions")
+          .insert({ event_id: eventId, user_id: userId, emoji });
+      }
+      return;
+    }
+
+    const db = loadSandboxDb();
+    const existingIdx = db.reactions.findIndex(
+      (r) => r.eventId === eventId && r.userId === userId && r.emoji === emoji,
+    );
+    if (existingIdx >= 0) {
+      db.reactions.splice(existingIdx, 1);
+    } else {
+      db.reactions.push({ eventId, userId, emoji });
+      const ev = db.activityEvents.find((e) => e.id === eventId);
+      const actor = db.users.find((u) => u.id === userId);
+      if (ev && ev.userId !== userId) {
+        db.notifications.unshift({
+          id: newId("notif"),
+          userId: ev.userId,
+          actorId: userId,
+          notifType: "reaction",
+          title: `@${actor?.username || "friend"} reacted ${emoji} to your activity`,
+          body: ev.mediaTitle,
+          link: "/?tab=friends",
+          isRead: false,
+          createdAt: now,
+        });
+      }
+    }
+    saveSandboxDb(db);
+  },
+
+  async addActivityComment(params: {
+    eventId: string;
+    userId: string;
+    parentCommentId: string | null;
+    body: string;
+    hasSpoilers: boolean;
+  }): Promise<void> {
+    const now = new Date().toISOString();
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase.from("activity_comments").insert({
+        event_id: params.eventId,
+        user_id: params.userId,
+        parent_comment_id: params.parentCommentId,
+        body: params.body,
+        has_spoilers: params.hasSpoilers,
+      });
+      if (error) throw new Error(error.message);
+      return;
+    }
+
+    const db = loadSandboxDb();
+    db.comments.push({
+      id: newId("com"),
+      eventId: params.eventId,
+      userId: params.userId,
+      parentCommentId: params.parentCommentId,
+      body: params.body.trim(),
+      hasSpoilers: params.hasSpoilers,
+      createdAt: now,
+    });
+    const ev = db.activityEvents.find((e) => e.id === params.eventId);
+    const actor = db.users.find((u) => u.id === params.userId);
+    if (ev && ev.userId !== params.userId) {
+      db.notifications.unshift({
+        id: newId("notif"),
+        userId: ev.userId,
+        actorId: params.userId,
+        notifType: "comment",
+        title: `@${actor?.username || "friend"} commented on your ${ev.mediaTitle} log`,
+        body: params.hasSpoilers ? "Contains spoiler (tap to reveal)" : params.body,
+        link: "/?tab=friends",
+        isRead: false,
+        createdAt: now,
+      });
+    }
+    saveSandboxDb(db);
+  },
+
+  async sendRecommendation(params: {
+    senderId: string;
+    recipientIds: string[];
+    media: MediaItem;
+    note: string;
+  }): Promise<void> {
+    await this.upsertMediaCache([params.media]);
+    const now = new Date().toISOString();
+    if (isSupabaseConfigured && supabase) {
+      await supabase.from("recommendations").insert(
+        params.recipientIds.map((rid) => ({
+          sender_id: params.senderId,
+          recipient_id: rid,
+          media_key: params.media.mediaKey,
+          media_title: params.media.title,
+          media_type: params.media.mediaType,
+          poster_url: params.media.posterUrl,
+          note: params.note,
+        })),
+      );
+      await supabase.from("notifications").insert(
+        params.recipientIds.map((rid) => ({
+          user_id: rid,
+          actor_id: params.senderId,
+          notif_type: "recommendation",
+          title: `Suggested: ${params.media.title}`,
+          body: params.note || "Check your Recommendations Inbox!",
+          link: "/friends?tab=inbox",
+        })),
+      );
+      return;
+    }
+
+    const db = loadSandboxDb();
+    const sender = db.users.find((u) => u.id === params.senderId);
+    params.recipientIds.forEach((rid) => {
+      db.recommendations.unshift({
+        id: newId("rec"),
+        senderId: params.senderId,
+        recipientId: rid,
+        mediaKey: params.media.mediaKey,
+        mediaTitle: params.media.title,
+        mediaType: params.media.mediaType,
+        posterUrl: params.media.posterUrl,
+        note: params.note.trim(),
+        status: "pending",
+        replyText: "",
+        createdAt: now,
+      });
+      db.notifications.unshift({
+        id: newId("notif"),
+        userId: rid,
+        actorId: params.senderId,
+        notifType: "recommendation",
+        title: `@${sender?.username || "friend"} suggested ${params.media.title}`,
+        body: params.note.trim() || "Open Recommendations Inbox to respond.",
+        link: "/friends?tab=inbox",
+        isRead: false,
+        createdAt: now,
+      });
+    });
+    saveSandboxDb(db);
+  },
+
+  async getRecommendationsForUser(userId: string): Promise<DirectRecommendation[]> {
+    if (isSupabaseConfigured && supabase) {
+      const { data } = await supabase
+        .from("recommendations")
+        .select("*")
+        .or(`recipient_id.eq.${userId},sender_id.eq.${userId}`)
+        .order("created_at", { ascending: false });
+      return (data || []).map((r) => ({
+        id: r.id,
+        senderId: r.sender_id,
+        recipientId: r.recipient_id,
+        mediaKey: r.media_key,
+        mediaTitle: r.media_title,
+        mediaType: r.media_type,
+        posterUrl: r.poster_url,
+        note: r.note,
+        status: r.status,
+        replyText: r.reply_text,
+        createdAt: r.created_at,
+      }));
+    }
+    const db = loadSandboxDb();
+    return db.recommendations
+      .filter((r) => r.recipientId === userId || r.senderId === userId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  },
+
+  async respondRecommendation(
+    recId: string,
+    status: "watchlisted" | "already_seen" | "replied",
+    replyText: string,
+    userId: string,
+  ): Promise<void> {
+    if (status === "watchlisted") {
+      const recs = await this.getRecommendationsForUser(userId);
+      const rec = recs.find((r) => r.id === recId);
+      if (rec) {
+        const cached = await this.getCachedMedia(rec.mediaKey);
+        await this.upsertLibraryEntry(userId, {
+          mediaKey: rec.mediaKey,
+          title: rec.mediaTitle,
+          mediaType: rec.mediaType,
+          status: "Plan to Watch",
+          imgUrl: rec.posterUrl,
+          genres: cached?.genres || [],
+        });
+      }
+    }
+
+    if (isSupabaseConfigured && supabase) {
+      await supabase
+        .from("recommendations")
+        .update({ status, reply_text: replyText })
+        .eq("id", recId);
+      return;
+    }
+
+    const db = loadSandboxDb();
+    const rec = db.recommendations.find((r) => r.id === recId);
+    if (!rec) return;
+    rec.status = status;
+    if (replyText.trim()) rec.replyText = replyText.trim();
+    saveSandboxDb(db);
+  },
+
+  async getWatchPolls(): Promise<WatchPoll[]> {
+    if (isSupabaseConfigured && supabase) {
+      const { data } = await supabase
+        .from("watch_polls")
+        .select("*, watch_poll_votes(user_id, option_media_key)")
+        .order("created_at", { ascending: false });
+      return (data || []).map((p) => {
+        const votes: Record<string, string> = {};
+        (p.watch_poll_votes || []).forEach(
+          (v: { user_id: string; option_media_key: string }) => {
+            votes[v.user_id] = v.option_media_key;
+          },
+        );
+        return {
+          id: p.id,
+          creatorId: p.creator_id,
+          title: p.title,
+          participantIds: p.participant_ids || [],
+          options: p.options || [],
+          votes,
+          createdAt: p.created_at,
+        };
+      });
+    }
+    const db = loadSandboxDb();
+    return [...db.polls].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  },
+
+  async createWatchPoll(params: {
+    creatorId: string;
+    title: string;
+    participantIds: string[];
+    options: WatchPollOption[];
+  }): Promise<WatchPoll> {
+    const now = new Date().toISOString();
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase
+        .from("watch_polls")
+        .insert({
+          creator_id: params.creatorId,
+          title: params.title,
+          participant_ids: params.participantIds,
+          options: params.options,
+        })
+        .select("*")
+        .single();
+      if (error) throw new Error(error.message);
+      return {
+        id: data.id,
+        creatorId: data.creator_id,
+        title: data.title,
+        participantIds: params.participantIds,
+        options: params.options,
+        votes: {},
+        createdAt: data.created_at,
+      };
+    }
+
+    const db = loadSandboxDb();
+    const poll: WatchPoll = {
+      id: newId("poll"),
+      creatorId: params.creatorId,
+      title: params.title.trim() || "Watch Night Poll",
+      participantIds: params.participantIds,
+      options: params.options,
+      votes: {},
+      createdAt: now,
+    };
+    db.polls.unshift(poll);
+    const creator = db.users.find((u) => u.id === params.creatorId);
+    params.participantIds
+      .filter((pid) => pid !== params.creatorId)
+      .forEach((pid) => {
+        db.notifications.unshift({
+          id: newId("notif"),
+          userId: pid,
+          actorId: params.creatorId,
+          notifType: "watch_poll",
+          title: `@${creator?.username || "friend"} started a 3-Option Watch Poll`,
+          body: poll.title,
+          link: "/picker",
+          isRead: false,
+          createdAt: now,
+        });
+      });
+    saveSandboxDb(db);
+    return poll;
+  },
+
+  async voteWatchPoll(
+    pollId: string,
+    userId: string,
+    optionMediaKey: string,
+  ): Promise<void> {
+    if (isSupabaseConfigured && supabase) {
+      await supabase.from("watch_poll_votes").upsert(
+        {
+          poll_id: pollId,
+          user_id: userId,
+          option_media_key: optionMediaKey,
+        },
+        { onConflict: "poll_id,user_id" },
+      );
+      return;
+    }
+
+    const db = loadSandboxDb();
+    const poll = db.polls.find((p) => p.id === pollId);
+    if (!poll) return;
+    poll.votes[userId] = optionMediaKey;
+    saveSandboxDb(db);
+  },
+
+  async getNotifications(userId: string): Promise<AppNotification[]> {
+    if (isSupabaseConfigured && supabase) {
+      const { data } = await supabase
+        .from("notifications")
+        .select("*")
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false })
+        .limit(30);
+      return (data || []).map((n) => ({
+        id: n.id,
+        userId: n.user_id,
+        actorId: n.actor_id,
+        notifType: n.notif_type,
+        title: n.title,
+        body: n.body,
+        link: n.link,
+        isRead: n.is_read,
+        createdAt: n.created_at,
+      }));
+    }
+    const db = loadSandboxDb();
+    return db.notifications
+      .filter((n) => n.userId === userId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  },
+
+  async markAllNotificationsRead(userId: string): Promise<void> {
+    if (isSupabaseConfigured && supabase) {
+      await supabase
+        .from("notifications")
+        .update({ is_read: true })
+        .eq("user_id", userId)
+        .eq("is_read", false);
+      return;
+    }
+    const db = loadSandboxDb();
+    db.notifications.forEach((n) => {
+      if (n.userId === userId) n.isRead = true;
+    });
+    saveSandboxDb(db);
+  },
+
+  async markNotificationRead(notifId: string): Promise<void> {
+    if (isSupabaseConfigured && supabase) {
+      await supabase
+        .from("notifications")
+        .update({ is_read: true })
+        .eq("id", notifId);
+      return;
+    }
+    const db = loadSandboxDb();
+    const target = db.notifications.find((n) => n.id === notifId);
+    if (target) target.isRead = true;
+    saveSandboxDb(db);
+  },
+};
+
+function mapDbProfile(row: Record<string, unknown>, email?: string): UserProfile {
+  return {
+    id: String(row.id),
+    username: String(row.username || ""),
+    displayName: String(row.display_name || ""),
+    email,
+    avatarUrl: String(row.avatar_url || ""),
+    bio: String(row.bio || ""),
+    privacyLevel: (row.privacy_level as PrivacyLevel) || "public",
+    favoriteFour: (row.favorite_four as FavoriteSlot[]) || [],
+    inviteCode: String(row.invite_code || ""),
+    createdAt: String(row.created_at || new Date().toISOString()),
+  };
+}
+
+function mapDbMedia(row: Record<string, unknown>): MediaItem {
+  return {
+    mediaKey: String(row.media_key),
+    externalId: String(row.external_id),
+    mediaType: row.media_type as MediaType,
+    title: String(row.title),
+    overview: String(row.overview || ""),
+    posterUrl: String(row.poster_url || ""),
+    backdropUrl: String(row.backdrop_url || ""),
+    releaseYear: String(row.release_year || ""),
+    runtimeOrMeta: String(row.runtime_or_meta || ""),
+    communityScore: Number(row.community_score || 0),
+    youtubeTrailerKey: String(row.youtube_trailer_key || ""),
+    genres: (row.genres as string[]) || [],
+    platforms: (row.platforms as string[]) || [],
+    castCrew: (row.cast_crew as MediaItem["castCrew"]) || [],
+    similarKeys: (row.similar_keys as string[]) || [],
+  };
+}
+
+function mapDbLibraryEntry(row: Record<string, unknown>): LibraryEntry {
+  return {
+    id: String(row.id),
+    userId: String(row.user_id),
+    mediaKey: String(row.media_key),
+    title: String(row.title),
+    mediaType: row.media_type as MediaType,
+    status: row.status as MediaStatus,
+    liked: Boolean(row.liked),
+    rating: row.rating !== null && row.rating !== undefined ? Number(row.rating) : null,
+    dateAdded: String(row.date_added || ""),
+    statusDate: String(row.status_date || ""),
+    imgUrl: String(row.img_url || ""),
+    genres: (row.genres as string[]) || [],
+    updatedAt: String(row.updated_at || new Date().toISOString()),
+  };
+}
+
+function mapDbReview(row: Record<string, unknown>): DiaryReview {
+  return {
+    id: String(row.id),
+    userId: String(row.user_id),
+    mediaKey: String(row.media_key),
+    mediaTitle: String(row.media_title),
+    mediaType: row.media_type as MediaType,
+    posterUrl: String(row.poster_url || ""),
+    rating: row.rating !== null && row.rating !== undefined ? Number(row.rating) : null,
+    reviewText: String(row.review_text || ""),
+    hasSpoilers: Boolean(row.has_spoilers),
+    rewatchCount: Number(row.rewatch_count || 0),
+    loggedDate: String(row.logged_date || ""),
+    createdAt: String(row.created_at || new Date().toISOString()),
+  };
+}

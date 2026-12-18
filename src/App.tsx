@@ -1,26 +1,41 @@
+import { useState } from "react";
+import { Link, Route, Routes } from "react-router-dom";
 import { useTheme } from "./components/ui/ThemeContext";
-import { useToast } from "./components/ui/ToastContext";
+import { useAuth } from "./context/AuthContext";
+import { AuthPage } from "./pages/AuthPage";
+import { ProfileSettingsModal } from "./components/ProfileSettingsModal";
 
 export default function App() {
   const { theme, toggleTheme } = useTheme();
-  const { showToast } = useToast();
+  const { user, signOut } = useAuth();
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   return (
     <div>
       <nav className="navbar">
-        <div className="nav-logo">
+        <Link to="/" className="nav-logo">
           <h2>MediaVault</h2>
           <span className="nav-logo-v2">v2</span>
-        </div>
+        </Link>
         <div className="nav-actions">
-          <button
-            type="button"
-            className="export-backup-btn"
-            onClick={() => showToast("MediaVault v2 Design System Ready!")}
-          >
-            <i className="fa-solid fa-sparkles" />
-            <span>Foundation Ready</span>
-          </button>
+          {user ? (
+            <>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setSettingsOpen(true)}
+              >
+                @{user.username}
+              </button>
+              <button type="button" className="btn-ghost" onClick={() => void signOut()}>
+                Sign Out
+              </button>
+            </>
+          ) : (
+            <Link to="/auth" className="btn-primary">
+              Sign In
+            </Link>
+          )}
           <button
             type="button"
             id="theme-toggle"
@@ -32,15 +47,27 @@ export default function App() {
           </button>
         </div>
       </nav>
-      <main className="container">
-        <section className="panel-card">
-          <h3>MediaVault v2 Foundation</h3>
-          <p style={{ color: "var(--mv-text-muted)", marginTop: "8px" }}>
-            Design tokens, light/dark themes, modals, skeleton loaders, half-star rating widget,
-            and glassmorphic toast notifications initialized.
-          </p>
-        </section>
-      </main>
+
+      <Routes>
+        <Route path="/auth" element={<AuthPage />} />
+        <Route
+          path="*"
+          element={
+            <main className="container">
+              <section className="panel-card">
+                <h3>Supabase Auth, RLS Schema & User Profiles Ready</h3>
+                <p style={{ color: "var(--mv-text-muted)", marginTop: "8px" }}>
+                  {user
+                    ? `Signed in as ${user.displayName} (@${user.username}) • Privacy: ${user.privacyLevel}`
+                    : "Sign in or create an account to test sessions, profiles, and privacy settings."}
+                </p>
+              </section>
+            </main>
+          }
+        />
+      </Routes>
+
+      <ProfileSettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>
   );
 }

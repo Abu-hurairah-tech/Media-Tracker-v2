@@ -5,6 +5,7 @@ import "./styles/tokens.css";
 import "./styles/app.css";
 import { ThemeProvider } from "./components/ui/ThemeContext";
 import { ToastProvider } from "./components/ui/ToastContext";
+import { AuthProvider } from "./context/AuthContext";
 import App from "./App";
 
 createRoot(document.getElementById("root")!).render(
@@ -12,7 +13,9 @@ createRoot(document.getElementById("root")!).render(
     <BrowserRouter>
       <ThemeProvider>
         <ToastProvider>
-          <App />
+          <AuthProvider>
+            <App />
+          </AuthProvider>
         </ToastProvider>
       </ThemeProvider>
     </BrowserRouter>
