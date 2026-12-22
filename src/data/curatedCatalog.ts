@@ -136,8 +136,10 @@ export const EXTRA_CURATED_MEDIA: MediaItem[] = [
     title: "Attack on Titan",
     overview:
       "Centuries ago, mankind was slaughtered to near extinction by monstrous humanoid creatures called Titans, forcing humans to hide behind enormous concentric walls.",
-    posterUrl: makeSeedPosterSvg("Attack on Titan", "Anime", "2013 • 89 Episodes"),
-    backdropUrl: makeSeedPosterSvg("Attack on Titan", "Anime", "2013 • 89 Episodes"),
+    posterUrl:
+      "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx16498-buvcRTBx4NSm.jpg",
+    backdropUrl:
+      "https://s4.anilist.co/file/anilistcdn/media/anime/banner/16498-8jpFCOcDmneX.jpg",
     releaseYear: "2013",
     runtimeOrMeta: "89 Episodes",
     communityScore: 4.8,
@@ -161,8 +163,10 @@ export const EXTRA_CURATED_MEDIA: MediaItem[] = [
     title: "Demon Slayer: Kimetsu no Yaiba",
     overview:
       "Ever since the death of his father, Tanjiro Kamado sets out to become a demon slayer to avenge his family and cure his sister Nezuko.",
-    posterUrl: makeSeedPosterSvg("Demon Slayer", "Anime", "2019 • Fantasy"),
-    backdropUrl: makeSeedPosterSvg("Demon Slayer", "Anime", "2019 • Fantasy"),
+    posterUrl:
+      "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx101922-WBsBl0ClmgYL.jpg",
+    backdropUrl:
+      "https://s4.anilist.co/file/anilistcdn/media/anime/banner/101922-33MtJGsUSxga.jpg",
     releaseYear: "2019",
     runtimeOrMeta: "55+ Episodes",
     communityScore: 4.6,
@@ -186,8 +190,10 @@ export const EXTRA_CURATED_MEDIA: MediaItem[] = [
     title: "Red Dead Redemption 2",
     overview:
       "America, 1899. Arthur Morgan and the Van der Linde gang are outlaws on the run, forced to rob, steal, and fight their way across the rugged heartland.",
-    posterUrl: makeSeedPosterSvg("Red Dead Redemption 2", "Game", "2018 • Rockstar"),
-    backdropUrl: makeSeedPosterSvg("Red Dead Redemption 2", "Game", "2018 • Rockstar"),
+    posterUrl:
+      "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1174180/library_600x900_2x.jpg",
+    backdropUrl:
+      "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1174180/header.jpg",
     releaseYear: "2018",
     runtimeOrMeta: "Rockstar Games • 70h+",
     communityScore: 4.9,
@@ -211,8 +217,10 @@ export const EXTRA_CURATED_MEDIA: MediaItem[] = [
     title: "Hollow Knight",
     overview:
       "Forge your own path in Hollow Knight! An epic action adventure through a vast ruined kingdom of insects and heroes.",
-    posterUrl: makeSeedPosterSvg("Hollow Knight", "Game", "2017 • Team Cherry"),
-    backdropUrl: makeSeedPosterSvg("Hollow Knight", "Game", "2017 • Team Cherry"),
+    posterUrl:
+      "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/367520/library_600x900_2x.jpg",
+    backdropUrl:
+      "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/367520/header.jpg",
     releaseYear: "2017",
     runtimeOrMeta: "Team Cherry • 40h+",
     communityScore: 4.8,
@@ -236,8 +244,10 @@ export const EXTRA_CURATED_MEDIA: MediaItem[] = [
     title: "God of War Ragnarök",
     overview:
       "Kratos and Atreus must journey to each of the Nine Realms in search of answers as Asgardian forces prepare for a prophesied battle that will end the world.",
-    posterUrl: makeSeedPosterSvg("God of War Ragnarök", "Game", "2022 • Santa Monica"),
-    backdropUrl: makeSeedPosterSvg("God of War Ragnarök", "Game", "2022 • Santa Monica"),
+    posterUrl:
+      "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/2322010/library_600x900_2x.jpg",
+    backdropUrl:
+      "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/2322010/header.jpg",
     releaseYear: "2022",
     runtimeOrMeta: "Santa Monica Studio • 45h+",
     communityScore: 4.7,
@@ -287,7 +297,8 @@ export const CURATED_PEOPLE: Record<string, PersonProfile> = {
         externalId: "41494",
         mediaType: "Game",
         title: "Cyberpunk 2077",
-        posterUrl: makeSeedPosterSvg("Cyberpunk 2077", "Game", "2020 • Night City"),
+        posterUrl:
+          "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1091500/library_600x900_2x.jpg",
         releaseYear: "2020",
         popularity: 94,
         role: "Johnny Silverhand (Voice & Motion)",
@@ -319,7 +330,8 @@ export const CURATED_PEOPLE: Record<string, PersonProfile> = {
         externalId: "326243",
         mediaType: "Game",
         title: "Elden Ring",
-        posterUrl: makeSeedPosterSvg("Elden Ring", "Game", "2022 • FromSoftware"),
+        posterUrl:
+          "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1245620/library_600x900_2x.jpg",
         releaseYear: "2022",
         popularity: 90,
         role: "Guest Narrator Tribute",
@@ -385,7 +397,8 @@ export const CURATED_PEOPLE: Record<string, PersonProfile> = {
         externalId: "52991",
         mediaType: "Anime",
         title: "Frieren: Beyond Journey's End",
-        posterUrl: makeSeedPosterSvg("Frieren", "Anime", "2023 • Adventure"),
+        posterUrl:
+          "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx154587-qQTzQnEJJ3oB.jpg",
         releaseYear: "2023",
         popularity: 98,
         role: "Frieren (Voice)",

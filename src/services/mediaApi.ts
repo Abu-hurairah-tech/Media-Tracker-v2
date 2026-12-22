@@ -249,27 +249,122 @@ export const mediaApi = {
     if (filterType === "All" || filterType === "Anime") {
       tasks.push(
         (async () => {
-          const jikan = await safeFetchJson<{ data?: Array<Record<string, unknown>> }>(
-            `https://api.jikan.moe/v4/anime?q=${encodeURIComponent(q)}&limit=5`,
-          );
-          jikan?.data?.forEach((a) => {
-            results.push(mapJikanAnime(a));
-          });
+          const controller = new AbortController();
+          const timer = window.setTimeout(() => controller.abort(), 2500);
+          try {
+            const res = await fetch("https://graphql.anilist.co", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              signal: controller.signal,
+              body: JSON.stringify({
+                query: `query ($search: String) {
+                  Page(perPage: 5) {
+                    media(search: $search, type: ANIME, sort: POPULARITY_DESC) {
+                      id
+                      idMal
+                      title { english romaji }
+                      description(asHtml: false)
+                      coverImage { extraLarge large }
+                      bannerImage
+                      seasonYear
+                      episodes
+                      averageScore
+                      genres
+                      trailer { id site }
+                    }
+                  }
+                }`,
+                variables: { search: q },
+              }),
+            });
+            if (res.ok) {
+              const json = (await res.json()) as {
+                data?: { Page?: { media?: Array<Record<string, unknown>> } };
+              };
+              json.data?.Page?.media?.forEach((a) => {
+                const titleObj = a.title as Record<string, string> | undefined;
+                const coverObj = a.coverImage as Record<string, string> | undefined;
+                const trailerObj = a.trailer as Record<string, string> | undefined;
+                const malOrId = String(a.idMal || a.id);
+                results.push({
+                  mediaKey: `Anime:${malOrId}`,
+                  externalId: malOrId,
+                  mediaType: "Anime",
+                  title: titleObj?.english || titleObj?.romaji || "Untitled Anime",
+                  overview: String(a.description || "").replace(/<[^>]+>/g, ""),
+                  posterUrl: coverObj?.extraLarge || coverObj?.large || "",
+                  backdropUrl: String(a.bannerImage || coverObj?.extraLarge || ""),
+                  releaseYear: a.seasonYear ? String(a.seasonYear) : "",
+                  runtimeOrMeta: a.episodes ? `${a.episodes} Episodes` : "Anime Series",
+                  communityScore: a.averageScore
+                    ? Number((Number(a.averageScore) / 20).toFixed(1))
+                    : 4.2,
+                  youtubeTrailerKey:
+                    trailerObj?.site === "youtube" ? trailerObj.id || "" : "",
+                  genres: ((a.genres as string[]) || []).slice(0, 4),
+                  platforms: ["Anime"],
+                  castCrew: [],
+                  similarKeys: [],
+                });
+              });
+            }
+          } catch {
+            // Fall back silently to curated catalog
+          } finally {
+            window.clearTimeout(timer);
+          }
         })(),
       );
     }
 
-    if ((filterType === "All" || filterType === "Game") && hasRawg) {
-      tasks.push(
-        (async () => {
-          const rawg = await safeFetchJson<{ results?: Array<Record<string, unknown>> }>(
-            `https://api.rawg.io/api/games?search=${encodeURIComponent(q)}&page_size=5&key=${RAWG_KEY}`,
-          );
-          rawg?.results?.forEach((g) => {
-            results.push(mapRawgSummary(g));
-          });
-        })(),
-      );
+    if (filterType === "All" || filterType === "Game") {
+      if (hasRawg) {
+        tasks.push(
+          (async () => {
+            const rawg = await safeFetchJson<{ results?: Array<Record<string, unknown>> }>(
+              `https://api.rawg.io/api/games?search=${encodeURIComponent(q)}&page_size=5&key=${RAWG_KEY}`,
+            );
+            rawg?.results?.forEach((g) => {
+              results.push(mapRawgSummary(g));
+            });
+          })(),
+        );
+      } else {
+        tasks.push(
+          (async () => {
+            const games = await safeFetchJson<Array<Record<string, unknown>>>(
+              `https://www.cheapshark.com/api/1.0/games?title=${encodeURIComponent(q)}&limit=5`,
+            );
+            games?.forEach((g) => {
+              const steamId = g.steamAppID ? String(g.steamAppID) : "";
+              const gameId = steamId || `cs-${String(g.gameID || "")}`;
+              const poster = steamId
+                ? `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${steamId}/library_600x900_2x.jpg`
+                : String(g.thumb || "");
+              const backdrop = steamId
+                ? `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${steamId}/header.jpg`
+                : poster;
+              results.push({
+                mediaKey: `Game:${gameId}`,
+                externalId: gameId,
+                mediaType: "Game",
+                title: String(g.external || "Untitled Game"),
+                overview: `${String(g.external || "Video Game")} — PC / Console Game.`,
+                posterUrl: poster,
+                backdropUrl: backdrop,
+                releaseYear: "",
+                runtimeOrMeta: "Video Game",
+                communityScore: 4.2,
+                youtubeTrailerKey: "",
+                genres: ["Action"],
+                platforms: ["PC"],
+                castCrew: [],
+                similarKeys: [],
+              });
+            });
+          })(),
+        );
+      }
     }
 
     await Promise.all(tasks);

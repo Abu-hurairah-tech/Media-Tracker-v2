@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { MediaCard } from "../components/MediaCard";
+import { HorizontalCarousel } from "../components/ui/HorizontalCarousel";
 import { Modal } from "../components/ui/Modal";
 import { SkeletonGrid } from "../components/ui/SkeletonCard";
 import { useToast } from "../components/ui/ToastContext";
@@ -511,25 +512,20 @@ function ShelfRow({
 }) {
   if (items.length === 0) return null;
   return (
-    <section>
-      <div className="shelf-header">
-        <h2 className="shelf-title">{title}</h2>
-      </div>
-      <div className="horizontal-scroll">
-        {items.map((item) => (
-          <MediaCard
-            key={item.mediaKey}
-            mediaType={item.mediaType}
-            externalId={item.externalId}
-            title={item.title}
-            posterUrl={item.posterUrl}
-            releaseYear={item.releaseYear}
-            genres={item.genres}
-            communityScore={item.communityScore}
-            onFilterClick={onTagClick}
-          />
-        ))}
-      </div>
-    </section>
+    <HorizontalCarousel title={title}>
+      {items.map((item) => (
+        <MediaCard
+          key={item.mediaKey}
+          mediaType={item.mediaType}
+          externalId={item.externalId}
+          title={item.title}
+          posterUrl={item.posterUrl}
+          releaseYear={item.releaseYear}
+          genres={item.genres}
+          communityScore={item.communityScore}
+          onFilterClick={onTagClick}
+        />
+      ))}
+    </HorizontalCarousel>
   );
 }

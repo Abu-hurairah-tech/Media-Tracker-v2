@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { MediaCard } from "../components/MediaCard";
+import { HorizontalCarousel } from "../components/ui/HorizontalCarousel";
 import { Modal } from "../components/ui/Modal";
 import { SkeletonGrid } from "../components/ui/SkeletonCard";
 import { StarRating } from "../components/ui/StarRating";
@@ -398,11 +399,8 @@ export function MediaDetailPage() {
 
       {/* Scrollable Cast & Crew / Developers */}
       {item.castCrew.length > 0 && (
-        <section style={{ marginBottom: "28px" }}>
-          <div className="shelf-header">
-            <h2 className="shelf-title">Cast, Voice Actors & Creators</h2>
-          </div>
-          <div className="horizontal-scroll">
+        <div style={{ marginBottom: "28px" }}>
+          <HorizontalCarousel title="Cast, Voice Actors & Creators">
             {item.castCrew.map((person) => (
               <div
                 key={`${person.personId}-${person.role}`}
@@ -424,8 +422,8 @@ export function MediaDetailPage() {
                 </div>
               </div>
             ))}
-          </div>
-        </section>
+          </HorizontalCarousel>
+        </div>
       )}
 
       {/* Friends' Activity & Reviews on This Title */}
@@ -518,25 +516,20 @@ export function MediaDetailPage() {
 
       {/* Similar / Recommended Titles */}
       {similar.length > 0 && (
-        <section>
-          <div className="shelf-header">
-            <h2 className="shelf-title">Similar & Recommended Titles</h2>
-          </div>
-          <div className="horizontal-scroll">
-            {similar.map((sim) => (
-              <MediaCard
-                key={sim.mediaKey}
-                mediaType={sim.mediaType}
-                externalId={sim.externalId}
-                title={sim.title}
-                posterUrl={sim.posterUrl}
-                releaseYear={sim.releaseYear}
-                genres={sim.genres}
-                communityScore={sim.communityScore}
-              />
-            ))}
-          </div>
-        </section>
+        <HorizontalCarousel title="Similar & Recommended Titles">
+          {similar.map((sim) => (
+            <MediaCard
+              key={sim.mediaKey}
+              mediaType={sim.mediaType}
+              externalId={sim.externalId}
+              title={sim.title}
+              posterUrl={sim.posterUrl}
+              releaseYear={sim.releaseYear}
+              genres={sim.genres}
+              communityScore={sim.communityScore}
+            />
+          ))}
+        </HorizontalCarousel>
       )}
 
       {/* Log / Write Review Modal */}

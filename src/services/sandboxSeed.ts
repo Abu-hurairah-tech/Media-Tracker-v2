@@ -163,8 +163,10 @@ export const SEED_MEDIA_ITEMS: MediaItem[] = [
     title: "Berserk",
     overview:
       "Guts, a wandering mercenary known as the Black Swordsman, crosses paths with Griffith and the Band of the Hawk in a brutal dark-fantasy medieval saga.",
-    posterUrl: makeSeedPosterSvg("Berserk", "Anime", "1997 • Dark Fantasy"),
-    backdropUrl: makeSeedPosterSvg("Berserk", "Anime", "1997 • Dark Fantasy"),
+    posterUrl:
+      "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx33-PSwfE5B0gejI.jpg",
+    backdropUrl:
+      "https://s4.anilist.co/file/anilistcdn/media/anime/banner/33-g7HwYRVm0ZkN.jpg",
     releaseYear: "1997",
     runtimeOrMeta: "25 Episodes",
     communityScore: 4.8,
@@ -188,8 +190,10 @@ export const SEED_MEDIA_ITEMS: MediaItem[] = [
     title: "Frieren: Beyond Journey's End",
     overview:
       "After a ten-year quest to defeat the Demon King, elven mage Frieren embarks on a quiet, heartfelt journey to understand human connection and memory.",
-    posterUrl: makeSeedPosterSvg("Frieren", "Anime", "2023 • Adventure"),
-    backdropUrl: makeSeedPosterSvg("Frieren", "Anime", "2023 • Adventure"),
+    posterUrl:
+      "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx154587-qQTzQnEJJ3oB.jpg",
+    backdropUrl:
+      "https://s4.anilist.co/file/anilistcdn/media/anime/banner/154587-ivXNJ23SM1xB.jpg",
     releaseYear: "2023",
     runtimeOrMeta: "28 Episodes",
     communityScore: 4.9,
@@ -213,8 +217,10 @@ export const SEED_MEDIA_ITEMS: MediaItem[] = [
     title: "Bleach: Thousand-Year Blood War",
     overview:
       "The peace of the Soul Society is shattered as the Wandenreich launches an all-out war, forcing Ichigo Kurosaki to uncover his deepest origins.",
-    posterUrl: makeSeedPosterSvg("Bleach: TYBW", "Anime", "2022 • Action"),
-    backdropUrl: makeSeedPosterSvg("Bleach: TYBW", "Anime", "2022 • Action"),
+    posterUrl:
+      "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx116674-p3zK4PUX2Aag.jpg",
+    backdropUrl:
+      "https://s4.anilist.co/file/anilistcdn/media/anime/banner/116674-l2YlIyJzvGSV.jpg",
     releaseYear: "2022",
     runtimeOrMeta: "40+ Episodes",
     communityScore: 4.7,
@@ -294,8 +300,10 @@ export const SEED_MEDIA_ITEMS: MediaItem[] = [
     title: "Elden Ring",
     overview:
       "Rise, Tarnished, and be guided by grace to brandish the power of the Elden Ring and become an Elden Lord in the Lands Between.",
-    posterUrl: makeSeedPosterSvg("Elden Ring", "Game", "2022 • FromSoftware"),
-    backdropUrl: makeSeedPosterSvg("Elden Ring", "Game", "2022 • FromSoftware"),
+    posterUrl:
+      "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1245620/library_600x900_2x.jpg",
+    backdropUrl:
+      "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1245620/header.jpg",
     releaseYear: "2022",
     runtimeOrMeta: "FromSoftware • 80h+",
     communityScore: 4.8,
@@ -326,8 +334,10 @@ export const SEED_MEDIA_ITEMS: MediaItem[] = [
     title: "Cyberpunk 2077",
     overview:
       "An open-world, action-adventure RPG set in Night City, a megalopolis obsessed with power, glamour, and body modification.",
-    posterUrl: makeSeedPosterSvg("Cyberpunk 2077", "Game", "2020 • Night City"),
-    backdropUrl: makeSeedPosterSvg("Cyberpunk 2077", "Game", "2020 • Night City"),
+    posterUrl:
+      "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1091500/library_600x900_2x.jpg",
+    backdropUrl:
+      "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1091500/header.jpg",
     releaseYear: "2020",
     runtimeOrMeta: "CD PROJEKT RED • 50h+",
     communityScore: 4.4,
@@ -352,8 +362,10 @@ export const SEED_MEDIA_ITEMS: MediaItem[] = [
     title: "The Witcher 3: Wild Hunt",
     overview:
       "You are Geralt of Rivia, mercenary monster slayer, searching for Ciri across a war-torn continent of dark fantasy choices.",
-    posterUrl: makeSeedPosterSvg("The Witcher 3", "Game", "2015 • Wild Hunt"),
-    backdropUrl: makeSeedPosterSvg("The Witcher 3", "Game", "2015 • Wild Hunt"),
+    posterUrl:
+      "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/292030/library_600x900_2x.jpg",
+    backdropUrl:
+      "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/292030/header.jpg",
     releaseYear: "2015",
     runtimeOrMeta: "CD PROJEKT RED • 100h+",
     communityScore: 4.9,

@@ -3,6 +3,7 @@ import { Route, Routes } from "react-router-dom";
 import { Navbar } from "./components/Navbar";
 import { NotificationBell } from "./components/NotificationBell";
 import { ProfileSettingsModal } from "./components/ProfileSettingsModal";
+import { BackToTopButton } from "./components/ui/BackToTopButton";
 import { ThemeProvider } from "./components/ui/ThemeContext";
 import { ToastProvider } from "./components/ui/ToastContext";
 import { AuthProvider } from "./context/AuthContext";
@@ -81,6 +82,7 @@ function AppShell() {
 
       <ProfileSettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <MigrationModal open={migrationOpen} onClose={() => setMigrationOpen(false)} />
+      <BackToTopButton />
     </div>
   );
 }
