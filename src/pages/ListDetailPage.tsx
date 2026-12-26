@@ -6,7 +6,14 @@ import { useAuth } from "../context/AuthContext";
 import { makePosterFallbackSvg } from "../data/curatedCatalog";
 import { backend, subscribeRealtime } from "../services/backend";
 import { mediaApi } from "../services/mediaApi";
-import type { CustomList, ListItem, MediaItem, UserProfile } from "../types/models";
+import type {
+  CustomList,
+  LightweightMediaRef,
+  ListItem,
+  MediaItem,
+  UserProfile,
+} from "../types/models";
+import { splitMediaKey } from "../types/models";
 
 export function ListDetailPage() {
   const { listId } = useParams();
@@ -16,7 +23,7 @@ export function ListDetailPage() {
 
   const [list, setList] = useState<CustomList | null>(null);
   const [items, setItems] = useState<ListItem[]>([]);
-  const [mediaMap, setMediaMap] = useState<Record<string, MediaItem>>({});
+  const [mediaMap, setMediaMap] = useState<Record<string, LightweightMediaRef | MediaItem>>({});
   const [profiles, setProfiles] = useState<Record<string, UserProfile>>({});
   const [addQuery, setAddQuery] = useState("");
   const [searchResults, setSearchResults] = useState<MediaItem[]>([]);
@@ -39,15 +46,15 @@ export function ListDetailPage() {
     });
     setProfiles(pMap);
 
-    const mMap: Record<string, MediaItem> = {};
+    const mMap: Record<string, LightweightMediaRef | MediaItem> = {};
     await Promise.all(
       listItems.map(async (li) => {
         const cached = await backend.getCachedMedia(li.mediaKey);
         if (cached) {
           mMap[li.mediaKey] = cached;
         } else {
-          const [mt, extId] = li.mediaKey.split(":");
-          const det = await mediaApi.getMediaDetails(mt as MediaItem["mediaType"], extId);
+          const parsed = splitMediaKey(li.mediaKey);
+          const det = await mediaApi.getMediaDetails(parsed.mediaType, parsed.externalId);
           if (det) mMap[li.mediaKey] = det;
         }
       }),
@@ -191,7 +198,9 @@ export function ListDetailPage() {
         ) : (
           items.map((item, idx) => {
             const media = mediaMap[item.mediaKey];
-            const [mt, extId] = item.mediaKey.split(":");
+            const parsed = splitMediaKey(item.mediaKey);
+            const mt = parsed.mediaType;
+            const extId = parsed.externalId;
             const upvoted = user ? item.upvoteUserIds.includes(user.id) : false;
             return (
               <div

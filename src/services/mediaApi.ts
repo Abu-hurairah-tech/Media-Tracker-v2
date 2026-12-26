@@ -1,5 +1,4 @@
 import { CURATED_CATALOG, CURATED_PEOPLE } from "../data/curatedCatalog";
-import { backend } from "./backend";
 import type {
   CastMember,
   MediaItem,
@@ -12,17 +11,80 @@ const TMDB_KEY = (import.meta.env.VITE_TMDB_API_KEY ?? "").trim();
 const RAWG_KEY = (import.meta.env.VITE_RAWG_API_KEY ?? "").trim();
 const OMDB_KEY = (import.meta.env.VITE_OMDB_API_KEY ?? "").trim();
 
-const hasTmdb = Boolean(TMDB_KEY) && !TMDB_KEY.includes("your-free-tmdb");
-const hasRawg = Boolean(RAWG_KEY) && !RAWG_KEY.includes("your-free-rawg");
-const hasOmdb = Boolean(OMDB_KEY) && !OMDB_KEY.includes("your-optional-omdb");
+const hasTmdb = Boolean(TMDB_KEY) && !TMDB_KEY.includes("your-");
+const hasRawg = Boolean(RAWG_KEY) && !RAWG_KEY.includes("your-");
+const hasOmdb = Boolean(OMDB_KEY) && !OMDB_KEY.includes("your-");
 
-const memoryMediaCache = new Map<string, MediaItem>();
+const TMDB_GENRE_MAP: Record<number, string> = {
+  28: "Action",
+  12: "Adventure",
+  16: "Animation",
+  35: "Comedy",
+  80: "Crime",
+  99: "Documentary",
+  18: "Drama",
+  10751: "Adventure",
+  14: "Fantasy",
+  27: "Horror",
+  9648: "Mystery",
+  10749: "Romance",
+  878: "Sci-Fi",
+  53: "Thriller",
+  10759: "Action",
+  10765: "Sci-Fi",
+};
+
+const GLOBAL_GENRES = [
+  "Action",
+  "Adventure",
+  "Animation",
+  "Comedy",
+  "Crime",
+  "Documentary",
+  "Drama",
+  "Fantasy",
+  "Horror",
+  "Mystery",
+  "RPG",
+  "Romance",
+  "Sci-Fi",
+  "Shooter",
+  "Strategy",
+  "Thriller",
+];
+
+// Ephemeral in-memory session cache for the global catalog ONLY.
+// Never contains personal legacy-* backup entries and NEVER writes to Supabase/DB.
+const globalCatalogMemory = new Map<string, MediaItem>();
 const memoryPersonCache = new Map<string, PersonProfile>();
 
-CURATED_CATALOG.forEach((m) => memoryMediaCache.set(m.mediaKey, m));
+CURATED_CATALOG.forEach((m) => globalCatalogMemory.set(m.mediaKey, m));
 Object.values(CURATED_PEOPLE).forEach((p) => memoryPersonCache.set(p.personId, p));
 
-async function safeFetchJson<T>(url: string, timeoutMs = 2200): Promise<T | null> {
+function rememberGlobal(items: MediaItem[]): MediaItem[] {
+  for (const item of items) {
+    if (!item || !item.mediaKey || item.externalId.startsWith("legacy-")) continue;
+    globalCatalogMemory.set(item.mediaKey, item);
+  }
+  return items;
+}
+
+function dedupeMedia(items: MediaItem[]): MediaItem[] {
+  const seenKey = new Set<string>();
+  const seenSig = new Set<string>();
+  const out: MediaItem[] = [];
+  for (const item of items) {
+    if (!item || !item.title) continue;
+    const sig = `${item.mediaType}:${item.title.trim().toLowerCase()}`;
+    if (seenKey.has(item.mediaKey) || seenSig.has(sig)) continue;
+    seenKey.add(item.mediaKey);
+    seenSig.add(sig);
+    out.push(item);
+  }
+  return out;
+}
+
+async function safeFetchJson<T>(url: string, timeoutMs = 4500): Promise<T | null> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -47,86 +109,239 @@ export function normalizeMediaType(raw: string): MediaType {
   return "Movie";
 }
 
-function cacheAndStore(items: MediaItem[]): MediaItem[] {
-  items.forEach((m) => memoryMediaCache.set(m.mediaKey, m));
-  void backend.upsertMediaCache(items);
-  return items;
+function isBrowserHttp(): boolean {
+  return typeof window !== "undefined" && /^https?:$/i.test(window.location.protocol);
+}
+
+export interface DiscoveryShelves {
+  featured: MediaItem;
+  spotlights: MediaItem[];
+  trending: MediaItem[];
+  topRatedMovies: MediaItem[];
+  popularTv: MediaItem[];
+  topGames: MediaItem[];
+  popularAnime: MediaItem[];
+  allGenres: string[];
 }
 
 export const mediaApi = {
-  async getDiscoveryShelves(): Promise<{
-    featured: MediaItem;
-    trending: MediaItem[];
-    topRated: MediaItem[];
-    popularGames: MediaItem[];
-    topAnime: MediaItem[];
-    allGenres: string[];
-  }> {
-    let trending: MediaItem[] = CURATED_CATALOG.slice(0, 8);
-    let topRated: MediaItem[] = CURATED_CATALOG.filter(
-      (m) => m.mediaType === "Movie" || m.mediaType === "TV-Show",
-    );
-    let popularGames: MediaItem[] = CURATED_CATALOG.filter(
-      (m) => m.mediaType === "Game",
-    );
-    let topAnime: MediaItem[] = CURATED_CATALOG.filter(
-      (m) => m.mediaType === "Anime",
-    );
-
-    if (hasTmdb) {
-      interface TmdbListRes {
-        results?: Array<Record<string, unknown>>;
-      }
-      const [trendRes, topMoviesRes] = await Promise.all([
-        safeFetchJson<TmdbListRes>(
-          `https://api.themoviedb.org/3/trending/all/week?api_key=${TMDB_KEY}`,
-        ),
-        safeFetchJson<TmdbListRes>(
-          `https://api.themoviedb.org/3/movie/top_rated?api_key=${TMDB_KEY}`,
-        ),
-      ]);
-      if (trendRes?.results?.length) {
-        const mapped = trendRes.results
-          .filter((r) => r.media_type === "movie" || r.media_type === "tv")
-          .slice(0, 10)
-          .map(mapTmdbSummary);
-        if (mapped.length) trending = cacheAndStore(mapped);
-      }
-      if (topMoviesRes?.results?.length) {
-        topRated = cacheAndStore(
-          topMoviesRes.results.slice(0, 10).map((r) => mapTmdbSummary({ ...r, media_type: "movie" })),
-        );
-      }
-    }
-
-    if (hasRawg) {
-      interface RawgRes {
-        results?: Array<Record<string, unknown>>;
-      }
-      const rawgRes = await safeFetchJson<RawgRes>(
-        `https://api.rawg.io/api/games?ordering=-rating&page_size=8&key=${RAWG_KEY}`,
+  async getDiscoveryShelves(): Promise<DiscoveryShelves> {
+    // 1. Prefer the backend Express global catalog aggregator (zero DB writes)
+    if (isBrowserHttp()) {
+      const serverData = await safeFetchJson<DiscoveryShelves>(
+        "/api/catalog/discover",
+        8000,
       );
-      if (rawgRes?.results?.length) {
-        popularGames = cacheAndStore(rawgRes.results.map(mapRawgSummary));
+      if (serverData && serverData.featured) {
+        rememberGlobal([
+          ...(serverData.spotlights || []),
+          ...(serverData.trending || []),
+          ...(serverData.topRatedMovies || []),
+          ...(serverData.popularTv || []),
+          ...(serverData.topGames || []),
+          ...(serverData.popularAnime || []),
+        ]);
+        return {
+          ...serverData,
+          spotlights: serverData.spotlights?.length
+            ? serverData.spotlights
+            : [serverData.featured],
+          allGenres: serverData.allGenres?.length ? serverData.allGenres : GLOBAL_GENRES,
+        };
       }
     }
 
-    const featured =
-      trending[0] || CURATED_CATALOG.find((m) => m.mediaKey === "Movie:157336") || CURATED_CATALOG[0];
+    // 2. Fallback: live direct public API calls (for static hosting without Express)
+    let topRatedMovies: MediaItem[] = [];
+    let popularTv: MediaItem[] = [];
+    let topGames: MediaItem[] = [];
+    let popularAnime: MediaItem[] = [];
+    let trending: MediaItem[] = [];
 
-    const genreSet = new Set<string>();
-    [...CURATED_CATALOG, ...trending, ...topRated, ...popularGames, ...topAnime].forEach(
+    const tasks: Array<Promise<void>> = [
+      (async () => {
+        if (hasTmdb) {
+          const [trendRes, topRes, tvRes] = await Promise.all([
+            safeFetchJson<{ results?: Array<Record<string, unknown>> }>(
+              `https://api.themoviedb.org/3/trending/all/week?api_key=${TMDB_KEY}`,
+            ),
+            safeFetchJson<{ results?: Array<Record<string, unknown>> }>(
+              `https://api.themoviedb.org/3/movie/top_rated?api_key=${TMDB_KEY}`,
+            ),
+            safeFetchJson<{ results?: Array<Record<string, unknown>> }>(
+              `https://api.themoviedb.org/3/tv/popular?api_key=${TMDB_KEY}`,
+            ),
+          ]);
+          if (trendRes?.results?.length) {
+            trending = trendRes.results
+              .filter((r) => r.media_type === "movie" || r.media_type === "tv")
+              .slice(0, 14)
+              .map(mapTmdbSummary);
+          }
+          if (topRes?.results?.length) {
+            topRatedMovies = topRes.results
+              .slice(0, 16)
+              .map((r) => mapTmdbSummary({ ...r, media_type: "movie" }));
+          }
+          if (tvRes?.results?.length) {
+            popularTv = tvRes.results
+              .slice(0, 16)
+              .map((r) => mapTmdbSummary({ ...r, media_type: "tv" }));
+          }
+        } else {
+          const [rss, tvShows] = await Promise.all([
+            safeFetchJson<{ feed?: { entry?: Array<Record<string, unknown>> } }>(
+              "https://itunes.apple.com/us/rss/topmovies/limit=18/json",
+            ),
+            safeFetchJson<Array<Record<string, unknown>>>(
+              "https://api.tvmaze.com/shows?page=0",
+            ),
+          ]);
+          if (rss?.feed?.entry?.length) {
+            topRatedMovies = rss.feed.entry.slice(0, 16).map(mapItunesRssEntry);
+          }
+          if (tvShows?.length) {
+            popularTv = [...tvShows]
+              .sort((a, b) => Number(b.weight || 0) - Number(a.weight || 0))
+              .slice(0, 16)
+              .map(mapTvmazeShow);
+          }
+        }
+      })(),
+      (async () => {
+        const jikan = await safeFetchJson<{ data?: Array<Record<string, unknown>> }>(
+          "https://api.jikan.moe/v4/top/anime?filter=bypopularity&sfw=true&limit=16",
+        );
+        if (jikan?.data?.length) {
+          popularAnime = jikan.data.map(mapJikanAnime);
+        }
+      })(),
+      (async () => {
+        if (hasRawg) {
+          const rawg = await safeFetchJson<{ results?: Array<Record<string, unknown>> }>(
+            `https://api.rawg.io/api/games?ordering=-added&metacritic=80,100&page_size=16&key=${RAWG_KEY}`,
+          );
+          if (rawg?.results?.length) {
+            topGames = rawg.results.map(mapRawgSummary);
+          }
+        } else {
+          const deals = await safeFetchJson<Array<Record<string, unknown>>>(
+            "https://www.cheapshark.com/api/1.0/deals?storeID=1&metacritic=80&sortBy=Metacritic&pageSize=22",
+          );
+          if (deals?.length) {
+            topGames = dedupeMedia(
+              deals
+                .filter((d) => d.steamAppID && String(d.steamAppID) !== "null")
+                .map((d) => {
+                  const sid = String(d.steamAppID);
+                  const meta = Number(d.metacriticScore || 0);
+                  return {
+                    mediaKey: `Game:steam-${sid}`,
+                    externalId: `steam-${sid}`,
+                    mediaType: "Game" as MediaType,
+                    title: String(d.title || "Game"),
+                    overview: `${String(d.title || "Game")} — PC / Console Game.`,
+                    posterUrl: `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${sid}/library_600x900_2x.jpg`,
+                    backdropUrl: `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${sid}/header.jpg`,
+                    releaseYear: "",
+                    runtimeOrMeta: meta > 0 ? `Metacritic ${meta}` : "PC Game",
+                    communityScore: meta > 0 ? Number((meta / 20).toFixed(1)) : 4.4,
+                    youtubeTrailerKey: "",
+                    genres: ["Action"],
+                    platforms: ["PC"],
+                    castCrew: [],
+                    similarKeys: [],
+                  };
+                }),
+            ).slice(0, 16);
+          }
+        }
+      })(),
+    ];
+
+    await Promise.all(tasks);
+
+    if (!topRatedMovies.length) {
+      topRatedMovies = CURATED_CATALOG.filter((m) => m.mediaType === "Movie");
+    }
+    if (!popularTv.length) {
+      popularTv = CURATED_CATALOG.filter((m) => m.mediaType === "TV-Show");
+    }
+    if (!topGames.length) {
+      topGames = CURATED_CATALOG.filter((m) => m.mediaType === "Game");
+    }
+    if (!popularAnime.length) {
+      popularAnime = CURATED_CATALOG.filter((m) => m.mediaType === "Anime");
+    }
+    if (!trending.length) {
+      trending = dedupeMedia([
+        ...topRatedMovies.slice(0, 4),
+        ...popularAnime.slice(0, 4),
+        ...popularTv.slice(0, 4),
+        ...topGames.slice(0, 4),
+      ]);
+    }
+
+    rememberGlobal([
+      ...trending,
+      ...topRatedMovies,
+      ...popularTv,
+      ...topGames,
+      ...popularAnime,
+    ]);
+
+    const spotlights = dedupeMedia([
+      ...popularAnime.filter((a) => a.youtubeTrailerKey).slice(0, 2),
+      ...trending,
+    ]).slice(0, 5);
+    const featured = spotlights[0] || CURATED_CATALOG[0];
+
+    const genreSet = new Set<string>(GLOBAL_GENRES);
+    [...trending, ...topRatedMovies, ...popularTv, ...topGames, ...popularAnime].forEach(
       (item) => item.genres.forEach((g) => genreSet.add(g)),
     );
 
     return {
       featured,
+      spotlights: spotlights.length ? spotlights : [featured],
       trending,
-      topRated,
-      popularGames,
-      topAnime,
+      topRatedMovies,
+      popularTv,
+      topGames,
+      popularAnime,
       allGenres: Array.from(genreSet).sort(),
     };
+  },
+
+  async browseGlobalCatalog(params: {
+    category: MediaType | "All";
+    genre: string;
+    page?: number;
+  }): Promise<MediaItem[]> {
+    const page = Math.max(1, params.page || 1);
+    if (isBrowserHttp()) {
+      const qs = new URLSearchParams({
+        category: params.category,
+        genre: params.genre,
+        page: String(page),
+      });
+      const res = await safeFetchJson<{ items?: MediaItem[] }>(
+        `/api/catalog/browse?${qs.toString()}`,
+        8000,
+      );
+      if (res?.items) {
+        return rememberGlobal(res.items);
+      }
+    }
+
+    // Fallback: filter session global catalog memory + curated catalog
+    const pool = Array.from(globalCatalogMemory.values());
+    const filtered = pool.filter((item) => {
+      const catOk = params.category === "All" || item.mediaType === params.category;
+      const genOk = params.genre === "All" || item.genres.includes(params.genre);
+      return catOk && genOk;
+    });
+    return filtered.slice((page - 1) * 20, page * 20);
   },
 
   async searchMedia(
@@ -135,6 +350,17 @@ export const mediaApi = {
   ): Promise<MediaItem[]> {
     const q = query.trim();
     if (!q) return [];
+
+    if (isBrowserHttp()) {
+      const qs = new URLSearchParams({ q, type: filterType });
+      const res = await safeFetchJson<{ items?: MediaItem[] }>(
+        `/api/catalog/search?${qs.toString()}`,
+        7000,
+      );
+      if (res?.items && res.items.length > 0) {
+        return rememberGlobal(res.items);
+      }
+    }
 
     const lower = q.toLowerCase();
     const localMatches = CURATED_CATALOG.filter(
@@ -152,23 +378,18 @@ export const mediaApi = {
       if (hasTmdb) {
         tasks.push(
           (async () => {
-            interface TmdbSearch {
-              results?: Array<Record<string, unknown>>;
-            }
-            const res = await safeFetchJson<TmdbSearch>(
+            const res = await safeFetchJson<{ results?: Array<Record<string, unknown>> }>(
               `https://api.themoviedb.org/3/search/multi?query=${encodeURIComponent(q)}&api_key=${TMDB_KEY}`,
             );
-            if (res?.results) {
-              res.results
-                .filter((r) => r.media_type === "movie" || r.media_type === "tv")
-                .slice(0, 6)
-                .forEach((r) => {
-                  const mapped = mapTmdbSummary(r);
-                  if (filterType === "All" || mapped.mediaType === filterType) {
-                    results.push(mapped);
-                  }
-                });
-            }
+            res?.results
+              ?.filter((r) => r.media_type === "movie" || r.media_type === "tv")
+              .slice(0, 6)
+              .forEach((r) => {
+                const mapped = mapTmdbSummary(r);
+                if (filterType === "All" || mapped.mediaType === filterType) {
+                  results.push(mapped);
+                }
+              });
           })(),
         );
       } else {
@@ -178,11 +399,9 @@ export const mediaApi = {
               const data = await safeFetchJson<Array<{ show: Record<string, unknown> }>>(
                 `https://api.tvmaze.com/search/shows?q=${encodeURIComponent(q)}`,
               );
-              if (data) {
-                data.slice(0, 5).forEach((entry) => {
-                  results.push(mapTvmazeShow(entry.show));
-                });
-              }
+              data?.slice(0, 5).forEach((entry) => {
+                results.push(mapTvmazeShow(entry.show));
+              });
             })(),
           );
         }
@@ -234,7 +453,7 @@ export const mediaApi = {
                     : "Feature Film",
                   communityScore: 4.1,
                   youtubeTrailerKey: "",
-                  genres: m.primaryGenreName ? [String(m.primaryGenreName)] : ["Cinema"],
+                  genres: m.primaryGenreName ? [String(m.primaryGenreName)] : ["Drama"],
                   platforms: ["Digital"],
                   castCrew: [],
                   similarKeys: [],
@@ -249,70 +468,10 @@ export const mediaApi = {
     if (filterType === "All" || filterType === "Anime") {
       tasks.push(
         (async () => {
-          const controller = new AbortController();
-          const timer = window.setTimeout(() => controller.abort(), 2500);
-          try {
-            const res = await fetch("https://graphql.anilist.co", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              signal: controller.signal,
-              body: JSON.stringify({
-                query: `query ($search: String) {
-                  Page(perPage: 5) {
-                    media(search: $search, type: ANIME, sort: POPULARITY_DESC) {
-                      id
-                      idMal
-                      title { english romaji }
-                      description(asHtml: false)
-                      coverImage { extraLarge large }
-                      bannerImage
-                      seasonYear
-                      episodes
-                      averageScore
-                      genres
-                      trailer { id site }
-                    }
-                  }
-                }`,
-                variables: { search: q },
-              }),
-            });
-            if (res.ok) {
-              const json = (await res.json()) as {
-                data?: { Page?: { media?: Array<Record<string, unknown>> } };
-              };
-              json.data?.Page?.media?.forEach((a) => {
-                const titleObj = a.title as Record<string, string> | undefined;
-                const coverObj = a.coverImage as Record<string, string> | undefined;
-                const trailerObj = a.trailer as Record<string, string> | undefined;
-                const malOrId = String(a.idMal || a.id);
-                results.push({
-                  mediaKey: `Anime:${malOrId}`,
-                  externalId: malOrId,
-                  mediaType: "Anime",
-                  title: titleObj?.english || titleObj?.romaji || "Untitled Anime",
-                  overview: String(a.description || "").replace(/<[^>]+>/g, ""),
-                  posterUrl: coverObj?.extraLarge || coverObj?.large || "",
-                  backdropUrl: String(a.bannerImage || coverObj?.extraLarge || ""),
-                  releaseYear: a.seasonYear ? String(a.seasonYear) : "",
-                  runtimeOrMeta: a.episodes ? `${a.episodes} Episodes` : "Anime Series",
-                  communityScore: a.averageScore
-                    ? Number((Number(a.averageScore) / 20).toFixed(1))
-                    : 4.2,
-                  youtubeTrailerKey:
-                    trailerObj?.site === "youtube" ? trailerObj.id || "" : "",
-                  genres: ((a.genres as string[]) || []).slice(0, 4),
-                  platforms: ["Anime"],
-                  castCrew: [],
-                  similarKeys: [],
-                });
-              });
-            }
-          } catch {
-            // Fall back silently to curated catalog
-          } finally {
-            window.clearTimeout(timer);
-          }
+          const jikan = await safeFetchJson<{ data?: Array<Record<string, unknown>> }>(
+            `https://api.jikan.moe/v4/anime?q=${encodeURIComponent(q)}&sfw=true&limit=5`,
+          );
+          jikan?.data?.forEach((a) => results.push(mapJikanAnime(a)));
         })(),
       );
     }
@@ -324,9 +483,7 @@ export const mediaApi = {
             const rawg = await safeFetchJson<{ results?: Array<Record<string, unknown>> }>(
               `https://api.rawg.io/api/games?search=${encodeURIComponent(q)}&page_size=5&key=${RAWG_KEY}`,
             );
-            rawg?.results?.forEach((g) => {
-              results.push(mapRawgSummary(g));
-            });
+            rawg?.results?.forEach((g) => results.push(mapRawgSummary(g)));
           })(),
         );
       } else {
@@ -337,13 +494,10 @@ export const mediaApi = {
             );
             games?.forEach((g) => {
               const steamId = g.steamAppID ? String(g.steamAppID) : "";
-              const gameId = steamId || `cs-${String(g.gameID || "")}`;
+              const gameId = steamId ? `steam-${steamId}` : `cs-${String(g.gameID || "")}`;
               const poster = steamId
                 ? `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${steamId}/library_600x900_2x.jpg`
                 : String(g.thumb || "");
-              const backdrop = steamId
-                ? `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${steamId}/header.jpg`
-                : poster;
               results.push({
                 mediaKey: `Game:${gameId}`,
                 externalId: gameId,
@@ -351,7 +505,9 @@ export const mediaApi = {
                 title: String(g.external || "Untitled Game"),
                 overview: `${String(g.external || "Video Game")} — PC / Console Game.`,
                 posterUrl: poster,
-                backdropUrl: backdrop,
+                backdropUrl: steamId
+                  ? `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${steamId}/header.jpg`
+                  : poster,
                 releaseYear: "",
                 runtimeOrMeta: "Video Game",
                 communityScore: 4.2,
@@ -368,97 +524,80 @@ export const mediaApi = {
     }
 
     await Promise.all(tasks);
-
-    // Deduplicate by mediaKey and normalized title+type
-    const seen = new Set<string>();
-    const deduped: MediaItem[] = [];
-    for (const item of results) {
-      const sig = `${item.mediaType}:${item.title.trim().toLowerCase()}`;
-      if (seen.has(item.mediaKey) || seen.has(sig)) continue;
-      seen.add(item.mediaKey);
-      seen.add(sig);
-      deduped.push(item);
-    }
-
-    return cacheAndStore(deduped);
+    return rememberGlobal(dedupeMedia(results));
   },
 
   async searchPeople(query: string): Promise<PersonProfile[]> {
-    const q = query.trim().toLowerCase();
+    const q = query.trim();
     if (!q) return [];
-    const matches: PersonProfile[] = Object.values(CURATED_PEOPLE).filter((p) =>
-      p.name.toLowerCase().includes(q),
-    );
 
-    if (hasTmdb) {
-      const res = await safeFetchJson<{ results?: Array<Record<string, unknown>> }>(
-        `https://api.themoviedb.org/3/search/person?query=${encodeURIComponent(query)}&api_key=${TMDB_KEY}`,
+    if (isBrowserHttp()) {
+      const res = await safeFetchJson<{ people?: PersonProfile[] }>(
+        `/api/catalog/people/search?q=${encodeURIComponent(q)}`,
+        6000,
       );
-      res?.results?.slice(0, 5).forEach((p) => {
-        const pid = `person:${p.id}`;
-        if (!matches.some((m) => m.personId === pid)) {
-          const profile: PersonProfile = {
-            personId: pid,
-            name: String(p.name || ""),
-            biography: "",
-            photoUrl: p.profile_path
-              ? `https://image.tmdb.org/t/p/w185${p.profile_path}`
-              : "",
-            birthday: "",
-            birthplace: "",
-            department: String(p.known_for_department || "Acting"),
-            credits: [],
-          };
-          memoryPersonCache.set(pid, profile);
-          matches.push(profile);
-        }
-      });
-    } else {
-      const tvPeople = await safeFetchJson<Array<{ person: Record<string, unknown> }>>(
-        `https://api.tvmaze.com/search/people?q=${encodeURIComponent(query)}`,
-      );
-      tvPeople?.slice(0, 4).forEach((entry) => {
-        const p = entry.person;
-        const pid = `person:tvmaze-${p.id}`;
-        if (!matches.some((m) => m.personId === pid)) {
-          const img = p.image as Record<string, string> | undefined;
-          const profile: PersonProfile = {
-            personId: pid,
-            name: String(p.name || ""),
-            biography: p.country
-              ? `Television & film talent from ${String((p.country as Record<string, string>).name || "")}.`
-              : "Television & cinema artist.",
-            photoUrl: img?.medium || img?.original || "",
-            birthday: String(p.birthday || ""),
-            birthplace: String((p.country as Record<string, string> | undefined)?.name || ""),
-            department: "Acting",
-            credits: [],
-          };
-          memoryPersonCache.set(pid, profile);
-          matches.push(profile);
-        }
-      });
+      if (res?.people && res.people.length > 0) {
+        res.people.forEach((p) => memoryPersonCache.set(p.personId, p));
+        return res.people;
+      }
     }
 
+    const low = q.toLowerCase();
+    const matches: PersonProfile[] = Object.values(CURATED_PEOPLE).filter((p) =>
+      p.name.toLowerCase().includes(low),
+    );
+    const tvPeople = await safeFetchJson<Array<{ person: Record<string, unknown> }>>(
+      `https://api.tvmaze.com/search/people?q=${encodeURIComponent(q)}`,
+    );
+    tvPeople?.slice(0, 4).forEach((entry) => {
+      const p = entry.person;
+      const pid = `person:tvmaze-${p.id}`;
+      if (!matches.some((m) => m.personId === pid)) {
+        const img = p.image as Record<string, string> | undefined;
+        const profile: PersonProfile = {
+          personId: pid,
+          name: String(p.name || ""),
+          biography: "",
+          photoUrl: img?.medium || img?.original || "",
+          birthday: String(p.birthday || ""),
+          birthplace: String((p.country as Record<string, string> | undefined)?.name || ""),
+          department: "Acting",
+          credits: [],
+        };
+        memoryPersonCache.set(pid, profile);
+        matches.push(profile);
+      }
+    });
     return matches;
   },
 
   async getMediaDetails(
     mediaType: MediaType,
     externalId: string,
+    titleHint?: string,
   ): Promise<MediaItem | null> {
     const key = `${mediaType}:${externalId}`;
-    const inMem = memoryMediaCache.get(key);
-    if (inMem && inMem.overview && inMem.castCrew.length > 0) {
+
+    // 1. Live full details from the Express API backend (never writes to DB)
+    if (isBrowserHttp()) {
+      const qs = titleHint ? `?title=${encodeURIComponent(titleHint)}` : "";
+      const serverRes = await safeFetchJson<{ item?: MediaItem }>(
+        `/api/catalog/media/${encodeURIComponent(mediaType)}/${encodeURIComponent(externalId)}${qs}`,
+        9000,
+      );
+      if (serverRes?.item) {
+        rememberGlobal([serverRes.item, ...(serverRes.item.similarItems || [])]);
+        return serverRes.item;
+      }
+    }
+
+    // 2. Session memory cache check (only if already fully hydrated)
+    const inMem = globalCatalogMemory.get(key);
+    if (inMem && inMem.overview && (inMem.castCrew.length > 0 || inMem.similarItems?.length)) {
       return inMem;
     }
 
-    const fromDb = await backend.getCachedMedia(key);
-    if (fromDb && fromDb.overview && fromDb.castCrew.length > 0) {
-      memoryMediaCache.set(key, fromDb);
-      return fromDb;
-    }
-
+    // 3. Direct public API fallback when running without the Express server
     if (mediaType === "Anime" && /^\d+$/.test(externalId)) {
       const [fullRes, charRes] = await Promise.all([
         safeFetchJson<{ data?: Record<string, unknown> }>(
@@ -486,7 +625,7 @@ export const mediaApi = {
           }
         });
         if (cast.length) item.castCrew = cast;
-        cacheAndStore([item]);
+        rememberGlobal([item]);
         return item;
       }
     }
@@ -520,25 +659,34 @@ export const mediaApi = {
             };
           });
         }
-        cacheAndStore([item]);
+        rememberGlobal([item]);
         return item;
       }
     }
 
-    if ((mediaType === "Movie" || mediaType === "TV-Show") && hasTmdb && /^\d+$/.test(externalId)) {
+    if (
+      (mediaType === "Movie" || mediaType === "TV-Show") &&
+      hasTmdb &&
+      /^\d+$/.test(externalId)
+    ) {
       const tmdbType = mediaType === "Movie" ? "movie" : "tv";
       const detail = await safeFetchJson<Record<string, unknown>>(
         `https://api.themoviedb.org/3/${tmdbType}/${externalId}?append_to_response=videos,credits,similar&api_key=${TMDB_KEY}`,
       );
       if (detail) {
-        const videos = (detail.videos as { results?: Array<Record<string, string>> })?.results || [];
+        const videos =
+          (detail.videos as { results?: Array<Record<string, string>> })?.results || [];
         const trailer =
           videos.find((v) => v.site === "YouTube" && v.type === "Trailer") ||
           videos.find((v) => v.site === "YouTube");
-        const credits = (detail.credits as { cast?: Array<Record<string, unknown>> })?.cast || [];
-        const similar = (detail.similar as { results?: Array<Record<string, unknown>> })?.results || [];
-        const simItems = similar.slice(0, 6).map((s) => mapTmdbSummary({ ...s, media_type: tmdbType }));
-        if (simItems.length) cacheAndStore(simItems);
+        const credits =
+          (detail.credits as { cast?: Array<Record<string, unknown>> })?.cast || [];
+        const similar =
+          (detail.similar as { results?: Array<Record<string, unknown>> })?.results || [];
+        const simItems = similar
+          .slice(0, 8)
+          .map((s) => mapTmdbSummary({ ...s, media_type: tmdbType }));
+        rememberGlobal(simItems);
 
         const item: MediaItem = {
           mediaKey: key,
@@ -572,8 +720,9 @@ export const mediaApi = {
               : "",
           })),
           similarKeys: simItems.map((s) => s.mediaKey),
+          similarItems: simItems,
         };
-        cacheAndStore([item]);
+        rememberGlobal([item]);
         return item;
       }
     }
@@ -585,43 +734,37 @@ export const mediaApi = {
       if (g) {
         const mapped = mapRawgSummary(g);
         mapped.overview = String(g.description_raw || mapped.overview);
-        cacheAndStore([mapped]);
+        rememberGlobal([mapped]);
         return mapped;
       }
     }
 
-    const existing = inMem || fromDb;
-    if (externalId.startsWith("legacy-") && existing) {
-      const found = await this.searchMedia(existing.title, mediaType);
+    if (externalId.startsWith("legacy-") && titleHint) {
+      const found = await this.searchMedia(titleHint, mediaType);
       const best =
-        found.find((f) => f.title.toLowerCase() === existing.title.toLowerCase()) ||
-        found[0];
+        found.find((f) => f.title.toLowerCase() === titleHint.toLowerCase()) || found[0];
       if (best && !best.externalId.startsWith("legacy-")) {
-        const detailed =
-          (await this.getMediaDetails(best.mediaType, best.externalId)) || best;
-        const upgraded: MediaItem = {
-          ...detailed,
-          mediaKey: key,
-          externalId,
-          posterUrl: existing.posterUrl || detailed.posterUrl,
-          backdropUrl:
-            detailed.backdropUrl ||
-            detailed.posterUrl ||
-            existing.backdropUrl ||
-            existing.posterUrl,
-        };
-        cacheAndStore([upgraded]);
-        return upgraded;
+        return this.getMediaDetails(best.mediaType, best.externalId, titleHint);
       }
     }
 
-    return existing || null;
+    return inMem || CURATED_CATALOG.find((c) => c.mediaKey === key) || null;
   },
 
   async getPersonDetails(personId: string): Promise<PersonProfile | null> {
+    if (isBrowserHttp()) {
+      const serverRes = await safeFetchJson<{ person?: PersonProfile }>(
+        `/api/catalog/person/${encodeURIComponent(personId)}`,
+        8000,
+      );
+      if (serverRes?.person) {
+        memoryPersonCache.set(personId, serverRes.person);
+        return serverRes.person;
+      }
+    }
+
     const curated = CURATED_PEOPLE[personId];
     if (curated) return curated;
-
     const cached = memoryPersonCache.get(personId);
 
     if (personId.startsWith("person:tvmaze-")) {
@@ -639,7 +782,7 @@ export const mediaApi = {
           const s = c._embedded?.show;
           if (s) {
             const showItem = mapTvmazeShow(s);
-            cacheAndStore([showItem]);
+            rememberGlobal([showItem]);
             mappedCredits.push({
               mediaKey: showItem.mediaKey,
               externalId: showItem.externalId,
@@ -655,88 +798,12 @@ export const mediaApi = {
         const prof: PersonProfile = {
           personId,
           name: String(p.name || cached?.name || "Artist"),
-          biography: `Television & screen performer featured in ${mappedCredits.length} tracked series.`,
+          biography: `Television & screen performer featured in ${mappedCredits.length} credited series.`,
           photoUrl: img?.original || img?.medium || cached?.photoUrl || "",
           birthday: String(p.birthday || ""),
           birthplace: String((p.country as Record<string, string> | undefined)?.name || ""),
           department: "Acting",
           credits: mappedCredits,
-        };
-        memoryPersonCache.set(personId, prof);
-        return prof;
-      }
-    }
-
-    if (personId.startsWith("person:jikan-")) {
-      const rawId = personId.replace("person:jikan-", "");
-      const res = await safeFetchJson<{ data?: Record<string, unknown> }>(
-        `https://api.jikan.moe/v4/people/${rawId}/full`,
-      );
-      if (res?.data) {
-        const d = res.data;
-        const imgs = d.images as Record<string, Record<string, string>> | undefined;
-        const voices = (d.voices as Array<Record<string, unknown>>) || [];
-        const credits: PersonCredit[] = voices.slice(0, 16).map((v) => {
-          const a = v.anime as Record<string, unknown>;
-          const ch = v.character as Record<string, unknown>;
-          const aImgs = a.images as Record<string, Record<string, string>> | undefined;
-          return {
-            mediaKey: `Anime:${a.mal_id}`,
-            externalId: String(a.mal_id),
-            mediaType: "Anime",
-            title: String(a.title || ""),
-            posterUrl: aImgs?.jpg?.image_url || "",
-            releaseYear: "",
-            popularity: 80,
-            role: `${String(ch?.name || "Character")} (Voice)`,
-          };
-        });
-        const prof: PersonProfile = {
-          personId,
-          name: String(d.name || "Voice Actor"),
-          biography: String(d.about || "Acclaimed Japanese anime & game voice actor."),
-          photoUrl: imgs?.jpg?.image_url || "",
-          birthday: String(d.birthday || "").slice(0, 10),
-          birthplace: "Japan",
-          department: "Voice Acting",
-          credits,
-        };
-        memoryPersonCache.set(personId, prof);
-        return prof;
-      }
-    }
-
-    if (hasTmdb && /^person:\d+$/.test(personId)) {
-      const rawId = personId.replace("person:", "");
-      const p = await safeFetchJson<Record<string, unknown>>(
-        `https://api.themoviedb.org/3/person/${rawId}?append_to_response=combined_credits&api_key=${TMDB_KEY}`,
-      );
-      if (p) {
-        const cast = ((p.combined_credits as { cast?: Array<Record<string, unknown>> })?.cast || [])
-          .filter((c) => c.media_type === "movie" || c.media_type === "tv")
-          .slice(0, 24);
-        const credits: PersonCredit[] = cast.map((c) => {
-          const mt: MediaType = c.media_type === "tv" ? "TV-Show" : "Movie";
-          return {
-            mediaKey: `${mt}:${c.id}`,
-            externalId: String(c.id),
-            mediaType: mt,
-            title: String(c.title || c.name || ""),
-            posterUrl: c.poster_path ? `https://image.tmdb.org/t/p/w500${c.poster_path}` : "",
-            releaseYear: String(c.release_date || c.first_air_date || "").slice(0, 4),
-            popularity: Number(c.popularity || 0),
-            role: String(c.character || "Cast"),
-          };
-        });
-        const prof: PersonProfile = {
-          personId,
-          name: String(p.name || ""),
-          biography: String(p.biography || ""),
-          photoUrl: p.profile_path ? `https://image.tmdb.org/t/p/w185${p.profile_path}` : "",
-          birthday: String(p.birthday || ""),
-          birthplace: String(p.place_of_birth || ""),
-          department: String(p.known_for_department || "Acting"),
-          credits,
         };
         memoryPersonCache.set(personId, prof);
         return prof;
@@ -755,11 +822,9 @@ export const mediaApi = {
     const cleanTitle = params.title.trim();
     const normLower = cleanTitle.toLowerCase();
 
-    // 1. Fast check in curated catalog & memory cache first
     const curated = CURATED_CATALOG.find(
       (c) =>
-        c.mediaType === params.mediaType &&
-        c.title.toLowerCase() === normLower,
+        c.mediaType === params.mediaType && c.title.toLowerCase() === normLower,
     );
     if (curated) {
       return {
@@ -768,32 +833,34 @@ export const mediaApi = {
       };
     }
 
-    // 2. Live API search & detail enrichment (skipped during large >20 bulk imports; runs on-demand when viewing Details)
     if (!params.skipNetwork) {
       const found = await this.searchMedia(cleanTitle, params.mediaType);
       const best =
         found.find((f) => f.title.toLowerCase() === normLower) || found[0];
       if (best) {
-        const detailed = await this.getMediaDetails(best.mediaType, best.externalId);
+        const detailed = await this.getMediaDetails(
+          best.mediaType,
+          best.externalId,
+          cleanTitle,
+        );
         const merged = detailed || best;
-        const finalItem: MediaItem = {
+        return {
           ...merged,
           posterUrl: merged.posterUrl || params.imgUrl || "",
-          backdropUrl: merged.backdropUrl || merged.posterUrl || params.imgUrl || "",
+          backdropUrl:
+            merged.backdropUrl || merged.posterUrl || params.imgUrl || "",
         };
-        cacheAndStore([finalItem]);
-        return finalItem;
       }
     }
 
-    // 3. Fallback preserved record
-    const slug = normLower.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "item";
-    const fallback: MediaItem = {
+    const slug =
+      normLower.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "item";
+    return {
       mediaKey: `${params.mediaType}:legacy-${slug}`,
       externalId: `legacy-${slug}`,
       mediaType: params.mediaType,
       title: cleanTitle,
-      overview: `Imported ${params.mediaType} entry from MediaVault v1. Click Details or open this card online to load full cast & trailer metadata.`,
+      overview: `Imported ${params.mediaType} entry from MediaVault v1. Open Details to load live metadata.`,
       posterUrl: params.imgUrl || "",
       backdropUrl: params.imgUrl || "",
       releaseYear: "",
@@ -805,18 +872,17 @@ export const mediaApi = {
       castCrew: [],
       similarKeys: [],
     };
-    if (!params.skipNetwork) {
-      cacheAndStore([fallback]);
-    } else {
-      memoryMediaCache.set(fallback.mediaKey, fallback);
-    }
-    return fallback;
   },
 
   getSimilarMedia(item: MediaItem): MediaItem[] {
+    if (item.similarItems && item.similarItems.length > 0) {
+      return item.similarItems;
+    }
     const out: MediaItem[] = [];
     for (const key of item.similarKeys) {
-      const found = memoryMediaCache.get(key) || CURATED_CATALOG.find((c) => c.mediaKey === key);
+      const found =
+        globalCatalogMemory.get(key) ||
+        CURATED_CATALOG.find((c) => c.mediaKey === key);
       if (found) out.push(found);
     }
     if (out.length < 4) {
@@ -835,13 +901,21 @@ export const mediaApi = {
   },
 
   getAllKnownMedia(): MediaItem[] {
-    return Array.from(memoryMediaCache.values());
+    return Array.from(globalCatalogMemory.values());
   },
 };
 
 function mapTmdbSummary(r: Record<string, unknown>): MediaItem {
   const mt: MediaType = r.media_type === "tv" ? "TV-Show" : "Movie";
   const id = String(r.id);
+  const genreIds = Array.isArray(r.genre_ids) ? (r.genre_ids as number[]) : [];
+  const genres = Array.from(
+    new Set(
+      genreIds
+        .map((gid) => TMDB_GENRE_MAP[gid])
+        .filter((x): x is string => Boolean(x)),
+    ),
+  );
   return {
     mediaKey: `${mt}:${id}`,
     externalId: id,
@@ -856,8 +930,47 @@ function mapTmdbSummary(r: Record<string, unknown>): MediaItem {
     runtimeOrMeta: mt,
     communityScore: Number((Number(r.vote_average || 0) / 2).toFixed(1)),
     youtubeTrailerKey: "",
-    genres: [],
+    genres: genres.length ? genres.slice(0, 4) : ["Drama"],
     platforms: ["Streaming"],
+    castCrew: [],
+    similarKeys: [],
+  };
+}
+
+function mapItunesRssEntry(entry: Record<string, unknown>): MediaItem {
+  const idObj = (entry.id as Record<string, unknown> | undefined)?.attributes as
+    | Record<string, string>
+    | undefined;
+  const id = String(idObj?.["im:id"] || "");
+  const name = String(
+    (entry["im:name"] as Record<string, string> | undefined)?.label || "Movie",
+  );
+  const summary = String(
+    (entry.summary as Record<string, string> | undefined)?.label || "",
+  );
+  const images = (entry["im:image"] as Array<Record<string, string>>) || [];
+  const largest = images[images.length - 1]?.label || "";
+  const poster = largest ? largest.replace(/\d+x\d+bb/, "600x900bb") : "";
+  const catAttr = (entry.category as Record<string, unknown> | undefined)?.attributes as
+    | Record<string, string>
+    | undefined;
+  const relDate = String(
+    (entry["im:releaseDate"] as Record<string, string> | undefined)?.label || "",
+  );
+  return {
+    mediaKey: `Movie:itunes-${id}`,
+    externalId: `itunes-${id}`,
+    mediaType: "Movie",
+    title: name,
+    overview: summary,
+    posterUrl: poster,
+    backdropUrl: poster,
+    releaseYear: relDate.slice(0, 4),
+    runtimeOrMeta: "Feature Film",
+    communityScore: 4.3,
+    youtubeTrailerKey: "",
+    genres: [catAttr?.label || "Drama"],
+    platforms: ["Digital"],
     castCrew: [],
     similarKeys: [],
   };
@@ -904,7 +1017,7 @@ function mapJikanAnime(a: Record<string, unknown>): MediaItem {
     runtimeOrMeta: a.episodes ? `${a.episodes} Episodes` : "Anime Series",
     communityScore: a.score ? Number((Number(a.score) / 2).toFixed(1)) : 4.2,
     youtubeTrailerKey: trailer?.youtube_id || "",
-    genres: genres.length ? genres : ["Anime"],
+    genres: genres.length ? genres.slice(0, 4) : ["Animation"],
     platforms: ["Crunchyroll"],
     castCrew: [],
     similarKeys: [],
@@ -914,9 +1027,9 @@ function mapJikanAnime(a: Record<string, unknown>): MediaItem {
 function mapRawgSummary(g: Record<string, unknown>): MediaItem {
   const id = String(g.id);
   const genres = ((g.genres as Array<{ name: string }>) || []).map((x) => x.name);
-  const platforms = ((g.platforms as Array<{ platform: { name: string } }>) || []).map(
-    (p) => p.platform?.name,
-  ).filter(Boolean);
+  const platforms = ((g.platforms as Array<{ platform: { name: string } }>) || [])
+    .map((p) => p.platform?.name)
+    .filter(Boolean);
   return {
     mediaKey: `Game:${id}`,
     externalId: id,
@@ -929,7 +1042,7 @@ function mapRawgSummary(g: Record<string, unknown>): MediaItem {
     runtimeOrMeta: g.playtime ? `${g.playtime}h avg` : "Video Game",
     communityScore: g.rating ? Number(Number(g.rating).toFixed(1)) : 4.3,
     youtubeTrailerKey: "",
-    genres: genres.length ? genres : ["Action"],
+    genres: genres.length ? genres.slice(0, 4) : ["Action"],
     platforms: platforms.length ? platforms : ["PC"],
     castCrew: [],
     similarKeys: [],

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { MediaCard } from "../components/MediaCard";
 import { Modal } from "../components/ui/Modal";
 import { SkeletonGrid } from "../components/ui/SkeletonCard";
@@ -9,8 +9,11 @@ import { useToast } from "../components/ui/ToastContext";
 import { useAuth } from "../context/AuthContext";
 import { makePosterFallbackSvg } from "../data/curatedCatalog";
 import { StatsDashboard } from "../features/analytics/StatsDashboard";
-import { exportLibraryBackupJson } from "../features/migration/migrationEngine";
-import { backend, subscribeRealtime } from "../services/backend";
+import {
+  detectLegacyLocalStorage,
+  exportLibraryBackupJson,
+} from "../features/migration/migrationEngine";
+import { backend, formatTodayDDMMYYYY, subscribeRealtime } from "../services/backend";
 import { mediaApi } from "../services/mediaApi";
 import { makeAvatarSvg } from "../services/sandboxSeed";
 import type {
@@ -19,6 +22,8 @@ import type {
   FavoriteSlot,
   Friendship,
   LibraryEntry,
+  MediaItem,
+  MediaStatus,
   MediaType,
   UserProfile,
 } from "../types/models";
@@ -34,6 +39,7 @@ type ProfileTab =
 
 interface ProfilePageProps {
   onOpenSettings: () => void;
+  onOpenMigration?: () => void;
   tasteMatchSlot?: (args: {
     viewer: UserProfile;
     target: UserProfile;
@@ -42,8 +48,13 @@ interface ProfilePageProps {
   }) => React.ReactNode;
 }
 
-export function ProfilePage({ onOpenSettings, tasteMatchSlot }: ProfilePageProps) {
+export function ProfilePage({
+  onOpenSettings,
+  onOpenMigration,
+  tasteMatchSlot,
+}: ProfilePageProps) {
   const { username } = useParams();
+  const [searchParams] = useSearchParams();
   const { user, refreshUser } = useAuth();
   const { theme } = useTheme();
   const { showToast } = useToast();
@@ -64,7 +75,59 @@ export function ProfilePage({ onOpenSettings, tasteMatchSlot }: ProfilePageProps
   const [favPickerOpen, setFavPickerOpen] = useState(false);
   const [favDraft, setFavDraft] = useState<FavoriteSlot[]>([]);
   const [favSearch, setFavSearch] = useState("");
+  const [favGlobalMatches, setFavGlobalMatches] = useState<FavoriteSlot[]>([]);
   const [revealedSpoilers, setRevealedSpoilers] = useState<Record<string, boolean>>({});
+
+  // Personal Quick-Add modal state (strictly inside Profile / My Vault)
+  const [quickAddOpen, setQuickAddOpen] = useState(
+    () => searchParams.get("quickadd") === "1",
+  );
+  const [quickTitle, setQuickTitle] = useState("");
+  const [quickType, setQuickType] = useState<MediaType>("Anime");
+  const [quickStatus, setQuickStatus] = useState<MediaStatus>("Watching");
+  const [quickDate, setQuickDate] = useState("");
+  const [quickImg, setQuickImg] = useState("");
+  const [quickMatch, setQuickMatch] = useState<MediaItem | null>(null);
+  const [quickSuggestions, setQuickSuggestions] = useState<MediaItem[]>([]);
+
+  const legacyDetected = useMemo(() => detectLegacyLocalStorage(), []);
+
+  useEffect(() => {
+    if (searchParams.get("quickadd") === "1") setQuickAddOpen(true);
+  }, [searchParams]);
+
+  // Live global search inside Quick-Add modal
+  useEffect(() => {
+    if (!quickAddOpen || quickTitle.trim().length < 2) {
+      setQuickSuggestions([]);
+      return;
+    }
+    const t = window.setTimeout(async () => {
+      const res = await mediaApi.searchMedia(quickTitle.trim(), quickType);
+      setQuickSuggestions(res.slice(0, 6));
+    }, 300);
+    return () => window.clearTimeout(t);
+  }, [quickAddOpen, quickTitle, quickType]);
+
+  // Live global search inside Favorite 4 Picker modal
+  useEffect(() => {
+    if (!favPickerOpen || favSearch.trim().length < 2) {
+      setFavGlobalMatches([]);
+      return;
+    }
+    const t = window.setTimeout(async () => {
+      const res = await mediaApi.searchMedia(favSearch.trim(), "All");
+      setFavGlobalMatches(
+        res.slice(0, 12).map((m) => ({
+          mediaKey: m.mediaKey,
+          mediaType: m.mediaType,
+          title: m.title,
+          posterUrl: m.posterUrl,
+        })),
+      );
+    }, 320);
+    return () => window.clearTimeout(t);
+  }, [favPickerOpen, favSearch]);
 
   const loadProfileData = useCallback(async (showLoader = false) => {
     if (showLoader) setLoading(true);
@@ -252,6 +315,43 @@ export function ProfilePage({ onOpenSettings, tasteMatchSlot }: ProfilePageProps
     showToast("Review deleted.");
   };
 
+  const handleQuickAddSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = quickTitle.trim();
+    if (!clean || !user) return;
+    const enriched =
+      quickMatch ||
+      (await mediaApi.enrichLegacyItem({
+        title: clean,
+        mediaType: quickType,
+        imgUrl: quickImg,
+      }));
+    let formattedDate = formatTodayDDMMYYYY();
+    if (quickDate) {
+      const p = quickDate.split("-");
+      if (p.length === 3) formattedDate = `${p[2]}/${p[1]}/${p[0]}`;
+    }
+    await backend.upsertLibraryEntry(user.id, {
+      mediaKey: enriched.mediaKey,
+      title: clean,
+      mediaType: quickType,
+      status: quickStatus,
+      dateAdded: formatTodayDDMMYYYY(),
+      statusDate: formattedDate,
+      imgUrl: quickImg || enriched.posterUrl,
+      releaseYear: enriched.releaseYear,
+      genres: enriched.genres,
+    });
+    setQuickTitle("");
+    setQuickDate("");
+    setQuickImg("");
+    setQuickMatch(null);
+    setQuickSuggestions([]);
+    setQuickAddOpen(false);
+    await loadProfileData(false);
+    showToast(`Added "${clean}" to your Vault!`);
+  };
+
   const likedEntries = library.filter((i) => i.liked);
   const completedEntries = library.filter((i) => i.status === "Completed");
   const watchlistEntries = library.filter((i) => i.status === "Plan to Watch");
@@ -265,6 +365,9 @@ export function ProfilePage({ onOpenSettings, tasteMatchSlot }: ProfilePageProps
         title: e.title,
         posterUrl: e.imgUrl,
       });
+    });
+    favGlobalMatches.forEach((m) => {
+      if (!byKey.has(m.mediaKey)) byKey.set(m.mediaKey, m);
     });
     mediaApi.getAllKnownMedia().forEach((m) => {
       if (!byKey.has(m.mediaKey)) {
@@ -284,10 +387,27 @@ export function ProfilePage({ onOpenSettings, tasteMatchSlot }: ProfilePageProps
         item.title.toLowerCase().includes(q) ||
         item.mediaType.toLowerCase().includes(q),
     );
-  }, [library, favSearch, favPickerOpen]);
+  }, [library, favGlobalMatches, favSearch, favPickerOpen]);
 
   return (
     <main className="container">
+      {/* Personal localStorage migration banner — strictly inside Profile / My Vault */}
+      {isOwn && legacyDetected.items.length > 0 && onOpenMigration && (
+        <div className="migration-banner">
+          <div>
+            <strong>
+              Detected {legacyDetected.items.length} titles in browser localStorage!
+            </strong>
+            <div style={{ fontSize: "13px", color: "var(--mv-text-muted)" }}>
+              Import your existing MediaVault v1 items into your personal Vault safely without modifying v1 storage.
+            </div>
+          </div>
+          <button type="button" className="btn-primary" onClick={onOpenMigration}>
+            <i className="fa-solid fa-cloud-arrow-up" /> Import to My Vault
+          </button>
+        </div>
+      )}
+
       {/* Profile Header Card */}
       <section className="panel-card" style={{ display: "flex", gap: "20px", flexWrap: "wrap", alignItems: "center" }}>
         <img
@@ -321,6 +441,22 @@ export function ProfilePage({ onOpenSettings, tasteMatchSlot }: ProfilePageProps
         <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
           {isOwn ? (
             <>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => setQuickAddOpen(true)}
+              >
+                <i className="fa-solid fa-plus" /> Quick-Add
+              </button>
+              {onOpenMigration && (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={onOpenMigration}
+                >
+                  <i className="fa-solid fa-file-import" /> Import Backup
+                </button>
+              )}
               <button
                 type="button"
                 className="export-backup-btn"
@@ -671,6 +807,100 @@ export function ProfilePage({ onOpenSettings, tasteMatchSlot }: ProfilePageProps
           {activeTab === "stats" && <StatsDashboard entries={library} />}
         </>
       )}
+
+      {/* Personal Quick-Add Modal */}
+      <Modal
+        open={quickAddOpen}
+        onClose={() => setQuickAddOpen(false)}
+        title="Quick-Add to My Vault"
+      >
+        <form onSubmit={(e) => void handleQuickAddSubmit(e)} style={{ display: "grid", gap: "12px" }}>
+          <div className="autocomplete-wrapper">
+            <input
+              type="text"
+              className="mv-input"
+              style={{ width: "100%" }}
+              placeholder="Search any global movie, TV show, anime, or game..."
+              value={quickTitle}
+              onChange={(e) => {
+                setQuickTitle(e.target.value);
+                setQuickMatch(null);
+              }}
+              required
+              autoComplete="off"
+            />
+            {quickSuggestions.length > 0 && (
+              <ul className="suggestions-list">
+                {quickSuggestions.map((item) => (
+                  <li
+                    key={item.mediaKey}
+                    onClick={() => {
+                      setQuickTitle(item.title);
+                      setQuickType(item.mediaType);
+                      setQuickImg(item.posterUrl);
+                      setQuickMatch(item);
+                      setQuickSuggestions([]);
+                    }}
+                  >
+                    <img
+                      src={item.posterUrl || makePosterFallbackSvg(item.title, item.mediaType)}
+                      alt={item.title}
+                    />
+                    <span>
+                      {item.title}{" "}
+                      <small style={{ opacity: 0.7 }}>
+                        ({item.mediaType}{item.releaseYear ? ` • ${item.releaseYear}` : ""})
+                      </small>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+            <select
+              className="mv-select"
+              value={quickType}
+              onChange={(e) => setQuickType(e.target.value as MediaType)}
+            >
+              <option value="Movie">Movie</option>
+              <option value="TV-Show">TV Show</option>
+              <option value="Anime">Anime</option>
+              <option value="Game">Game</option>
+            </select>
+            <select
+              className="mv-select"
+              value={quickStatus}
+              onChange={(e) => setQuickStatus(e.target.value as MediaStatus)}
+            >
+              <option value="Watching">Currently Watching / Playing</option>
+              <option value="Completed">Completed</option>
+              <option value="Plan to Watch">Plan to Watch</option>
+            </select>
+          </div>
+
+          <input
+            type="date"
+            className="mv-input"
+            value={quickDate}
+            onChange={(e) => setQuickDate(e.target.value)}
+          />
+
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setQuickAddOpen(false)}
+            >
+              Cancel
+            </button>
+            <button type="submit" className="btn-primary">
+              Save to My Vault
+            </button>
+          </div>
+        </form>
+      </Modal>
 
       {/* Delete Confirmation Modal (v1 faithful) */}
       <Modal

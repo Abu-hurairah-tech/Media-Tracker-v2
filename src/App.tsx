@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes } from "react-router-dom";
 import { Navbar } from "./components/Navbar";
 import { NotificationBell } from "./components/NotificationBell";
 import { ProfileSettingsModal } from "./components/ProfileSettingsModal";
@@ -8,7 +8,6 @@ import { ThemeProvider } from "./components/ui/ThemeContext";
 import { ToastProvider } from "./components/ui/ToastContext";
 import { AuthProvider } from "./context/AuthContext";
 import { MigrationModal } from "./features/migration/MigrationModal";
-import { ActivityFeed } from "./features/social/ActivityFeed";
 import { TasteMatchPanel } from "./features/social/TasteMatchPanel";
 import { AuthPage } from "./pages/AuthPage";
 import { FriendsPage } from "./pages/FriendsPage";
@@ -27,33 +26,31 @@ function AppShell() {
   return (
     <div>
       <Navbar
-        onOpenMigration={() => setMigrationOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         notificationSlot={<NotificationBell />}
       />
 
       <Routes>
-        <Route
-          path="/"
-          element={
-            <HomeDiscoverPage
-              onOpenMigration={() => setMigrationOpen(true)}
-              friendsFeedSlot={<ActivityFeed />}
-            />
-          }
-        />
+        <Route path="/" element={<HomeDiscoverPage />} />
         <Route path="/auth" element={<AuthPage />} />
         <Route path="/media/:mediaType/:externalId" element={<MediaDetailPage />} />
         <Route path="/person/:personId" element={<PersonDetailPage />} />
         <Route
-          path="/vault"
-          element={<ProfilePage onOpenSettings={() => setSettingsOpen(true)} />}
+          path="/profile"
+          element={
+            <ProfilePage
+              onOpenSettings={() => setSettingsOpen(true)}
+              onOpenMigration={() => setMigrationOpen(true)}
+            />
+          }
         />
+        <Route path="/vault" element={<Navigate to="/profile" replace />} />
         <Route
           path="/u/:username"
           element={
             <ProfilePage
               onOpenSettings={() => setSettingsOpen(true)}
+              onOpenMigration={() => setMigrationOpen(true)}
               tasteMatchSlot={({ viewer, target, viewerLibrary, targetLibrary }) => (
                 <TasteMatchPanel
                   viewer={viewer}
@@ -69,15 +66,7 @@ function AppShell() {
         <Route path="/lists" element={<ListsPage />} />
         <Route path="/lists/:listId" element={<ListDetailPage />} />
         <Route path="/picker" element={<WatchPickerPage />} />
-        <Route
-          path="*"
-          element={
-            <HomeDiscoverPage
-              onOpenMigration={() => setMigrationOpen(true)}
-              friendsFeedSlot={<ActivityFeed />}
-            />
-          }
-        />
+        <Route path="*" element={<HomeDiscoverPage />} />
       </Routes>
 
       <ProfileSettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />

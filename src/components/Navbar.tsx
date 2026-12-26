@@ -1,22 +1,18 @@
 import React from "react";
-import { Link, NavLink } from "react-router-dom";
+import { Link, NavLink, useNavigate } from "react-router-dom";
 import { useTheme } from "./ui/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 import { NavbarSearch } from "./NavbarSearch";
 
 interface NavbarProps {
-  onOpenMigration: () => void;
   onOpenSettings: () => void;
   notificationSlot?: React.ReactNode;
 }
 
-export function Navbar({
-  onOpenMigration,
-  onOpenSettings,
-  notificationSlot,
-}: NavbarProps) {
+export function Navbar({ onOpenSettings, notificationSlot }: NavbarProps) {
   const { theme, toggleTheme } = useTheme();
   const { user, signOut } = useAuth();
+  const navigate = useNavigate();
 
   return (
     <nav className="navbar">
@@ -32,8 +28,8 @@ export function Navbar({
           </NavLink>
         </li>
         <li>
-          <NavLink to="/vault" className={({ isActive }) => (isActive ? "active" : "")}>
-            My Vault
+          <NavLink to="/profile" className={({ isActive }) => (isActive ? "active" : "")}>
+            Profile / My Vault
           </NavLink>
         </li>
         <li>
@@ -56,17 +52,6 @@ export function Navbar({
       <div className="nav-actions">
         <NavbarSearch />
 
-        <button
-          type="button"
-          id="open-migration-btn"
-          className="export-backup-btn"
-          onClick={onOpenMigration}
-          title="Import v1 localStorage or media-backup.json"
-        >
-          <i className="fa-solid fa-file-import" />
-          <span>Import Backup</span>
-        </button>
-
         {notificationSlot}
 
         <button
@@ -85,10 +70,19 @@ export function Navbar({
               type="button"
               className="btn-secondary"
               style={{ height: "34px", padding: "0 12px" }}
-              onClick={onOpenSettings}
-              title="Profile & Privacy Settings"
+              onClick={() => navigate("/profile")}
+              title="Open Profile / My Vault"
             >
               @{user.username}
+            </button>
+            <button
+              type="button"
+              className="icon-pill-btn"
+              onClick={onOpenSettings}
+              title="Profile & Privacy Settings"
+              aria-label="Profile & Privacy Settings"
+            >
+              <i className="fa-solid fa-gear" />
             </button>
             <button
               type="button"

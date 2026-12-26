@@ -8,8 +8,10 @@ import type {
   DiaryReview,
   DirectRecommendation,
   FavoriteSlot,
+  FriendMediaActivity,
   Friendship,
   LibraryEntry,
+  LightweightMediaRef,
   ListItem,
   MediaItem,
   MediaStatus,
@@ -20,6 +22,7 @@ import type {
   WatchPoll,
   WatchPollOption,
 } from "../types/models";
+import { splitMediaKey, toLightweightMediaRef } from "../types/models";
 import {
   createInitialSandboxDb,
   makeAvatarSvg,
@@ -27,10 +30,12 @@ import {
 } from "./sandboxSeed";
 
 const SANDBOX_DB_KEY = "mediavault_v2_sandbox_db";
+const AUTH_TOKEN_KEY = "mediavault_v2_auth_token";
 const REALTIME_CHANNEL = "mediavault_v2_realtime";
 
 const listeners = new Set<() => void>();
 let bc: BroadcastChannel | null = null;
+let serverAvailable: boolean | null = null;
 
 if (typeof window !== "undefined" && "BroadcastChannel" in window) {
   try {
@@ -40,6 +45,68 @@ if (typeof window !== "undefined" && "BroadcastChannel" in window) {
     };
   } catch {
     bc = null;
+  }
+}
+
+function getAuthToken(): string | null {
+  try {
+    return localStorage.getItem(AUTH_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function setAuthToken(token: string | null): void {
+  try {
+    if (token) localStorage.setItem(AUTH_TOKEN_KEY, token);
+    else localStorage.removeItem(AUTH_TOKEN_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function isBrowserHttp(): boolean {
+  return typeof window !== "undefined" && /^https?:$/i.test(window.location.protocol);
+}
+
+async function apiRequest<T>(
+  path: string,
+  options: RequestInit = {},
+): Promise<{ ok: true; data: T } | { ok: false; unreachable: boolean; error: string }> {
+  if (isSupabaseConfigured || !isBrowserHttp() || serverAvailable === false) {
+    return { ok: false, unreachable: true, error: "Server mode unavailable" };
+  }
+  const token = getAuthToken();
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(options.headers as Record<string, string> | undefined),
+  };
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetch(path, { ...options, headers, signal: controller.signal });
+    const contentType = res.headers.get("content-type") || "";
+    if (!contentType.includes("application/json")) {
+      serverAvailable = false;
+      return { ok: false, unreachable: true, error: "Non-JSON response from /api" };
+    }
+    serverAvailable = true;
+    const body = (await res.json()) as T & { error?: string };
+    if (!res.ok) {
+      return {
+        ok: false,
+        unreachable: false,
+        error: body.error || `Request failed (${res.status})`,
+      };
+    }
+    return { ok: true, data: body };
+  } catch {
+    serverAvailable = false;
+    return { ok: false, unreachable: true, error: "Network error reaching /api" };
+  } finally {
+    window.clearTimeout(timer);
   }
 }
 
@@ -97,8 +164,27 @@ export function subscribeRealtime(callback: () => void): () => void {
     };
   }
 
+  let es: EventSource | null = null;
+  if (isBrowserHttp() && typeof EventSource !== "undefined" && serverAvailable !== false) {
+    try {
+      es = new EventSource("/api/events/stream");
+      es.onmessage = (evt) => {
+        if (evt.data && evt.data.includes('"update"')) {
+          callback();
+        }
+      };
+      es.onerror = () => {
+        es?.close();
+        es = null;
+      };
+    } catch {
+      es = null;
+    }
+  }
+
   return () => {
     listeners.delete(callback);
+    es?.close();
   };
 }
 
@@ -129,7 +215,7 @@ function saveSandboxDb(db: SandboxDatabase) {
   try {
     localStorage.setItem(SANDBOX_DB_KEY, JSON.stringify(db));
   } catch {
-    // ignore storage quota errors
+    // ignore quota errors
   }
   emitRealtime();
 }
@@ -161,9 +247,12 @@ function sanitizeUsername(raw: string): string {
     .replace(/[^a-z0-9_]/g, "");
 }
 
-function seedNewUserSocialConnections(db: SandboxDatabase, newUserId: string, displayName: string) {
+function seedNewUserSocialConnections(
+  db: SandboxDatabase,
+  newUserId: string,
+  displayName: string,
+) {
   const now = new Date().toISOString();
-  // Auto-connect @anya_forger as a starter friend + incoming request from @kenji_cinema + welcome movie suggestion from @sara_plays
   db.friendships.push(
     {
       id: newId("fr"),
@@ -222,7 +311,9 @@ function seedNewUserSocialConnections(db: SandboxDatabase, newUserId: string, di
 }
 
 // =============================================================================
-// UNIFIED BACKEND API (SUPABASE + LOCAL CLOUD SANDBOX ADAPTER)
+// UNIFIED BACKEND ADAPTER
+// Priority: Supabase Cloud -> Express /api Backend -> Local Sandbox Fallback
+// Note: media_cache stores STRICTLY lightweight refs (title, poster, year, ID).
 // =============================================================================
 
 export const backend = {
@@ -241,6 +332,9 @@ export const backend = {
       if (!prof) return null;
       return mapDbProfile(prof, user.email);
     }
+
+    const res = await apiRequest<{ user: UserProfile | null }>("/api/auth/me");
+    if (res.ok) return res.data.user;
 
     const db = loadSandboxDb();
     if (!db.activeUserId) return null;
@@ -297,6 +391,17 @@ export const backend = {
       };
     }
 
+    const res = await apiRequest<{ user: UserProfile; token: string }>("/api/auth/signup", {
+      method: "POST",
+      body: JSON.stringify(params),
+    });
+    if (res.ok) {
+      setAuthToken(res.data.token);
+      emitRealtime();
+      return res.data.user;
+    }
+    if (!res.unreachable) throw new Error(res.error);
+
     const db = loadSandboxDb();
     const emailLower = params.email.trim().toLowerCase();
     if (db.users.some((u) => u.username.toLowerCase() === cleanUsername)) {
@@ -344,6 +449,17 @@ export const backend = {
       return prof;
     }
 
+    const res = await apiRequest<{ user: UserProfile; token: string }>("/api/auth/signin", {
+      method: "POST",
+      body: JSON.stringify({ emailOrUsername, password }),
+    });
+    if (res.ok) {
+      setAuthToken(res.data.token);
+      emitRealtime();
+      return res.data.user;
+    }
+    if (!res.unreachable) throw new Error(res.error);
+
     const db = loadSandboxDb();
     const needle = emailOrUsername.trim().toLowerCase().replace(/^@/, "");
     const found = db.users.find(
@@ -365,8 +481,18 @@ export const backend = {
 
   async signInDemo(userId = "user-anya"): Promise<UserProfile> {
     if (isSupabaseConfigured) {
-      throw new Error("Demo quick-sign-in is only available in Local Sandbox mode.");
+      throw new Error("Demo quick-sign-in is only available in non-cloud mode.");
     }
+    const res = await apiRequest<{ user: UserProfile; token: string }>("/api/auth/demo", {
+      method: "POST",
+      body: JSON.stringify({ userId }),
+    });
+    if (res.ok) {
+      setAuthToken(res.data.token);
+      emitRealtime();
+      return res.data.user;
+    }
+
     const db = loadSandboxDb();
     const target = db.users.find((u) => u.id === userId) || db.users[0];
     db.activeUserId = target.id;
@@ -381,6 +507,13 @@ export const backend = {
       if (error) throw new Error(error.message);
       return;
     }
+    const res = await apiRequest<{ ok: boolean }>("/api/auth/reset", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    });
+    if (res.ok) return;
+    if (!res.unreachable) throw new Error(res.error);
+
     const db = loadSandboxDb();
     const found = db.users.find(
       (u) => (u.email || "").toLowerCase() === email.trim().toLowerCase(),
@@ -395,6 +528,7 @@ export const backend = {
       await supabase.auth.signOut();
       return;
     }
+    setAuthToken(null);
     const db = loadSandboxDb();
     db.activeUserId = null;
     saveSandboxDb(db);
@@ -430,6 +564,16 @@ export const backend = {
       if (error) throw new Error(error.message);
       return mapDbProfile(data);
     }
+
+    const res = await apiRequest<{ profile: UserProfile }>(
+      `/api/profiles/${encodeURIComponent(userId)}`,
+      { method: "PATCH", body: JSON.stringify(updates) },
+    );
+    if (res.ok) {
+      emitRealtime();
+      return res.data.profile;
+    }
+    if (!res.unreachable) throw new Error(res.error);
 
     const db = loadSandboxDb();
     const idx = db.users.findIndex((u) => u.id === userId);
@@ -472,12 +616,22 @@ export const backend = {
       if (error) return [];
       return (data || []).map((p) => mapDbProfile(p));
     }
+
+    const res = await apiRequest<{ profiles: UserProfile[] }>("/api/profiles");
+    if (res.ok) return res.data.profiles;
+
     const db = loadSandboxDb();
     return db.users.map(({ password: _pw, ...safe }) => safe);
   },
 
   async searchProfiles(query: string): Promise<UserProfile[]> {
     const q = query.trim().toLowerCase().replace(/^@/, "");
+    if (!isSupabaseConfigured) {
+      const res = await apiRequest<{ profiles: UserProfile[] }>(
+        `/api/profiles?q=${encodeURIComponent(q)}`,
+      );
+      if (res.ok) return res.data.profiles;
+    }
     const all = await this.listAllProfiles();
     if (!q) return all;
     return all.filter(
@@ -499,55 +653,79 @@ export const backend = {
       if (error || !data) return null;
       return mapDbProfile(data);
     }
+
+    const res = await apiRequest<{ profile: UserProfile }>(
+      `/api/profiles/${encodeURIComponent(clean)}`,
+    );
+    if (res.ok) return res.data.profile;
+    if (!res.unreachable) return null;
+
     const all = await this.listAllProfiles();
     return all.find((u) => u.username.toLowerCase() === clean) || null;
   },
 
-  async upsertMediaCache(items: MediaItem[]): Promise<void> {
+  // =========================================================================
+  // LIGHTWEIGHT MEDIA CACHE (title, poster URL, release year, external API ID)
+  // =========================================================================
+  async cacheLightweightMedia(items: Array<LightweightMediaRef | MediaItem>): Promise<void> {
     if (items.length === 0) return;
+    const refs = items.map(toLightweightMediaRef);
+
     if (isSupabaseConfigured && supabase) {
-      const rows = items.map((m) => ({
-        media_key: m.mediaKey,
-        external_id: m.externalId,
-        media_type: m.mediaType,
-        title: m.title,
-        overview: m.overview,
-        poster_url: m.posterUrl,
-        backdrop_url: m.backdropUrl,
-        release_year: m.releaseYear,
-        runtime_or_meta: m.runtimeOrMeta,
-        community_score: m.communityScore,
-        youtube_trailer_key: m.youtubeTrailerKey,
-        genres: m.genres,
-        platforms: m.platforms,
-        cast_crew: m.castCrew,
-        similar_keys: m.similarKeys,
+      const rows = refs.map((r) => ({
+        media_key: r.mediaKey,
+        external_id: r.externalId,
+        media_type: r.mediaType,
+        title: r.title,
+        poster_url: r.posterUrl,
+        release_year: r.releaseYear,
+        updated_at: new Date().toISOString(),
       }));
       await supabase.from("media_cache").upsert(rows, { onConflict: "media_key" });
       return;
     }
 
+    const res = await apiRequest<{ ok: boolean }>("/api/media-cache", {
+      method: "POST",
+      body: JSON.stringify({ items: refs }),
+    });
+    if (res.ok) return;
+
     const db = loadSandboxDb();
-    items.forEach((item) => {
-      db.mediaCache[item.mediaKey] = item;
+    refs.forEach((ref) => {
+      db.mediaCache[ref.mediaKey] = ref;
     });
     saveSandboxDb(db);
   },
 
-  async getCachedMedia(mediaKey: string): Promise<MediaItem | null> {
+  async upsertMediaCache(items: Array<LightweightMediaRef | MediaItem>): Promise<void> {
+    return this.cacheLightweightMedia(items);
+  },
+
+  async getCachedMedia(mediaKey: string): Promise<LightweightMediaRef | null> {
     if (isSupabaseConfigured && supabase) {
       const { data } = await supabase
         .from("media_cache")
-        .select("*")
+        .select("media_key, external_id, media_type, title, poster_url, release_year")
         .eq("media_key", mediaKey)
         .maybeSingle();
       if (!data) return null;
-      return mapDbMedia(data);
+      return mapDbLightweightRef(data);
     }
+
+    const res = await apiRequest<{ ref: LightweightMediaRef }>(
+      `/api/media-cache/${encodeURIComponent(mediaKey)}`,
+    );
+    if (res.ok) return res.data.ref;
+    if (!res.unreachable) return null;
+
     const db = loadSandboxDb();
     return db.mediaCache[mediaKey] || null;
   },
 
+  // =========================================================================
+  // PERSONAL LIBRARY & FRIENDS MEDIA ACTIVITY OVERLAY
+  // =========================================================================
   async getUserLibrary(userId: string): Promise<LibraryEntry[]> {
     if (isSupabaseConfigured && supabase) {
       const { data, error } = await supabase
@@ -559,10 +737,80 @@ export const backend = {
       return data.map(mapDbLibraryEntry);
     }
 
+    const res = await apiRequest<{ entries: LibraryEntry[] }>(
+      `/api/library/${encodeURIComponent(userId)}`,
+    );
+    if (res.ok) return res.data.entries;
+
     const db = loadSandboxDb();
     return db.library
       .filter((e) => e.userId === userId)
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  },
+
+  async getFriendsActivityForMedia(
+    mediaKey: string,
+    viewerId: string | null,
+  ): Promise<FriendMediaActivity[]> {
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase
+        .from("user_library")
+        .select("*, profiles!inner(*)")
+        .eq("media_key", mediaKey)
+        .order("updated_at", { ascending: false });
+      if (error || !data) return [];
+      return (data as Array<Record<string, unknown>>)
+        .filter((row) => String(row.user_id) !== viewerId)
+        .map((row) => ({
+          user: mapDbProfile(row.profiles as Record<string, unknown>),
+          status: row.status as MediaStatus,
+          liked: Boolean(row.liked),
+          rating: row.rating !== null && row.rating !== undefined ? Number(row.rating) : null,
+          statusDate: String(row.status_date || ""),
+          updatedAt: String(row.updated_at || ""),
+        }));
+    }
+
+    const res = await apiRequest<{ activity: FriendMediaActivity[] }>(
+      `/api/media-activity/${encodeURIComponent(mediaKey)}`,
+    );
+    if (res.ok) return res.data.activity;
+
+    const db = loadSandboxDb();
+    const acceptedFriends = new Set<string>();
+    if (viewerId) {
+      db.friendships
+        .filter(
+          (f) =>
+            f.status === "accepted" &&
+            (f.requesterId === viewerId || f.addresseeId === viewerId),
+        )
+        .forEach((f) => {
+          acceptedFriends.add(
+            f.requesterId === viewerId ? f.addresseeId : f.requesterId,
+          );
+        });
+    }
+
+    const out: FriendMediaActivity[] = [];
+    db.library
+      .filter((e) => e.mediaKey === mediaKey && e.userId !== viewerId)
+      .forEach((e) => {
+        const u = db.users.find((x) => x.id === e.userId);
+        if (!u) return;
+        if (u.privacyLevel === "public" || acceptedFriends.has(u.id)) {
+          const { password: _pw, ...safe } = u;
+          out.push({
+            user: safe,
+            status: e.status,
+            liked: e.liked,
+            rating: e.rating,
+            statusDate: e.statusDate,
+            updatedAt: e.updatedAt,
+          });
+        }
+      });
+    return out;
   },
 
   async upsertLibraryEntry(
@@ -577,6 +825,7 @@ export const backend = {
       dateAdded?: string;
       statusDate?: string;
       imgUrl?: string;
+      releaseYear?: string;
       genres?: string[];
       skipFeedEvent?: boolean;
     },
@@ -585,20 +834,18 @@ export const backend = {
     const now = new Date().toISOString();
 
     if (isSupabaseConfigured && supabase) {
-      const externalId = payload.mediaKey.includes(":")
-        ? payload.mediaKey.split(":").slice(1).join(":")
-        : payload.mediaKey;
+      const parsed = splitMediaKey(payload.mediaKey);
       await supabase.from("media_cache").upsert(
         {
           media_key: payload.mediaKey,
-          external_id: externalId,
+          external_id: parsed.externalId,
           media_type: payload.mediaType,
           title: payload.title,
           poster_url: payload.imgUrl ?? "",
-          backdrop_url: payload.imgUrl ?? "",
-          genres: payload.genres ?? [],
+          release_year: payload.releaseYear ?? "",
+          updated_at: now,
         },
-        { onConflict: "media_key", ignoreDuplicates: true },
+        { onConflict: "media_key" },
       );
 
       const { data: existing } = await supabase
@@ -619,6 +866,7 @@ export const backend = {
         date_added: payload.dateAdded || existing?.date_added || today,
         status_date: payload.statusDate || existing?.status_date || today,
         img_url: payload.imgUrl ?? existing?.img_url ?? "",
+        release_year: payload.releaseYear ?? existing?.release_year ?? "",
         genres: payload.genres ?? existing?.genres ?? [],
         updated_at: now,
       };
@@ -648,7 +896,26 @@ export const backend = {
       return mapDbLibraryEntry(data);
     }
 
+    const res = await apiRequest<{ entry: LibraryEntry }>("/api/library", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    if (res.ok) {
+      emitRealtime();
+      return res.data.entry;
+    }
+    if (!res.unreachable) throw new Error(res.error);
+
     const db = loadSandboxDb();
+    const lightRef = toLightweightMediaRef({
+      mediaKey: payload.mediaKey,
+      mediaType: payload.mediaType,
+      title: payload.title,
+      posterUrl: payload.imgUrl || "",
+      releaseYear: payload.releaseYear || "",
+    });
+    db.mediaCache[lightRef.mediaKey] = lightRef;
+
     const idx = db.library.findIndex(
       (e) => e.userId === userId && e.mediaKey === payload.mediaKey,
     );
@@ -665,15 +932,13 @@ export const backend = {
       dateAdded: payload.dateAdded || prev?.dateAdded || today,
       statusDate: payload.statusDate || prev?.statusDate || today,
       imgUrl: payload.imgUrl ?? prev?.imgUrl ?? "",
+      releaseYear: payload.releaseYear ?? prev?.releaseYear ?? "",
       genres: payload.genres ?? prev?.genres ?? [],
       updatedAt: now,
     };
 
-    if (idx >= 0) {
-      db.library[idx] = entry;
-    } else {
-      db.library.unshift(entry);
-    }
+    if (idx >= 0) db.library[idx] = entry;
+    else db.library.unshift(entry);
 
     if (!payload.skipFeedEvent) {
       db.activityEvents.unshift({
@@ -700,7 +965,7 @@ export const backend = {
   async bulkImportLibraryEntries(
     userId: string,
     rows: Array<{
-      media: MediaItem;
+      media: MediaItem | LightweightMediaRef;
       title: string;
       mediaType: MediaType;
       status: MediaStatus;
@@ -718,7 +983,7 @@ export const backend = {
     if (isSupabaseConfigured && supabase) {
       for (let i = 0; i < rows.length; i += 100) {
         const chunk = rows.slice(i, i + 100);
-        await this.upsertMediaCache(chunk.map((r) => r.media));
+        await this.cacheLightweightMedia(chunk.map((r) => r.media));
         const libRows = chunk.map((r) => ({
           user_id: userId,
           media_key: r.media.mediaKey,
@@ -730,6 +995,7 @@ export const backend = {
           date_added: r.dateAdded || today,
           status_date: r.statusDate || r.dateAdded || today,
           img_url: r.imgUrl || r.media.posterUrl || "",
+          release_year: r.media.releaseYear || "",
           genres: r.genres,
           updated_at: now,
         }));
@@ -741,6 +1007,30 @@ export const backend = {
       return;
     }
 
+    const res = await apiRequest<{ ok: boolean }>("/api/library/bulk-import", {
+      method: "POST",
+      body: JSON.stringify({
+        rows: rows.map((r) => ({
+          mediaKey: r.media.mediaKey,
+          externalId: r.media.externalId,
+          title: r.title,
+          mediaType: r.mediaType,
+          status: r.status,
+          rating: r.rating,
+          dateAdded: r.dateAdded,
+          statusDate: r.statusDate,
+          imgUrl: r.imgUrl || r.media.posterUrl || "",
+          releaseYear: r.media.releaseYear || "",
+          genres: r.genres,
+        })),
+      }),
+    });
+    if (res.ok) {
+      emitRealtime();
+      return;
+    }
+    if (!res.unreachable) throw new Error(res.error);
+
     const db = loadSandboxDb();
     const existingIdxByKey = new Map<string, number>();
     db.library.forEach((e, idx) => {
@@ -751,7 +1041,11 @@ export const backend = {
     const newEntryIdxByKey = new Map<string, number>();
 
     rows.forEach((r) => {
-      db.mediaCache[r.media.mediaKey] = r.media;
+      db.mediaCache[r.media.mediaKey] = toLightweightMediaRef({
+        ...r.media,
+        title: r.title,
+        posterUrl: r.imgUrl || r.media.posterUrl || "",
+      });
       const entry: LibraryEntry = {
         id: newId("lib"),
         userId,
@@ -764,6 +1058,7 @@ export const backend = {
         dateAdded: r.dateAdded || today,
         statusDate: r.statusDate || r.dateAdded || today,
         imgUrl: r.imgUrl || r.media.posterUrl || "",
+        releaseYear: r.media.releaseYear || "",
         genres: r.genres,
         updatedAt: now,
       };
@@ -802,7 +1097,7 @@ export const backend = {
       mediaType: rows[0].mediaType,
       posterUrl: rows[0].imgUrl || rows[0].media.posterUrl,
       rating: null,
-      summary: `Imported ${rows.length} titles into MediaVault from backup.`,
+      summary: `Imported ${rows.length} titles into personal Vault from backup.`,
       hasSpoilers: false,
       createdAt: now,
     });
@@ -819,6 +1114,16 @@ export const backend = {
         .eq("user_id", userId);
       return;
     }
+
+    const res = await apiRequest<{ ok: boolean }>(
+      `/api/library/${encodeURIComponent(entryId)}`,
+      { method: "DELETE" },
+    );
+    if (res.ok) {
+      emitRealtime();
+      return;
+    }
+
     const db = loadSandboxDb();
     db.library = db.library.filter(
       (e) => !(e.id === entryId && e.userId === userId),
@@ -826,6 +1131,9 @@ export const backend = {
     saveSandboxDb(db);
   },
 
+  // =========================================================================
+  // DIARY REVIEWS
+  // =========================================================================
   async getReviewsForUser(userId: string): Promise<DiaryReview[]> {
     if (isSupabaseConfigured && supabase) {
       const { data } = await supabase
@@ -835,6 +1143,12 @@ export const backend = {
         .order("created_at", { ascending: false });
       return (data || []).map(mapDbReview);
     }
+
+    const res = await apiRequest<{ reviews: DiaryReview[] }>(
+      `/api/reviews/user/${encodeURIComponent(userId)}`,
+    );
+    if (res.ok) return res.data.reviews;
+
     const db = loadSandboxDb();
     return db.reviews
       .filter((r) => r.userId === userId)
@@ -850,6 +1164,12 @@ export const backend = {
         .order("created_at", { ascending: false });
       return (data || []).map(mapDbReview);
     }
+
+    const res = await apiRequest<{ reviews: DiaryReview[] }>(
+      `/api/reviews/media/${encodeURIComponent(mediaKey)}`,
+    );
+    if (res.ok) return res.data.reviews;
+
     const db = loadSandboxDb();
     return db.reviews
       .filter((r) => r.mediaKey === mediaKey)
@@ -863,6 +1183,7 @@ export const backend = {
       mediaTitle: string;
       mediaType: MediaType;
       posterUrl: string;
+      releaseYear?: string;
       rating: number | null;
       reviewText: string;
       hasSpoilers: boolean;
@@ -872,24 +1193,24 @@ export const backend = {
     },
   ): Promise<DiaryReview> {
     const now = new Date().toISOString();
-    // Ensure title is also marked Completed in library with rating
     const parts = payload.loggedDate.split("-");
     const formattedDate =
       parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : formatTodayDDMMYYYY();
 
-    await this.upsertLibraryEntry(userId, {
-      mediaKey: payload.mediaKey,
-      title: payload.mediaTitle,
-      mediaType: payload.mediaType,
-      status: "Completed",
-      rating: payload.rating,
-      statusDate: formattedDate,
-      imgUrl: payload.posterUrl,
-      genres: payload.genres || [],
-      skipFeedEvent: true,
-    });
-
     if (isSupabaseConfigured && supabase) {
+      await this.upsertLibraryEntry(userId, {
+        mediaKey: payload.mediaKey,
+        title: payload.mediaTitle,
+        mediaType: payload.mediaType,
+        status: "Completed",
+        rating: payload.rating,
+        statusDate: formattedDate,
+        imgUrl: payload.posterUrl,
+        releaseYear: payload.releaseYear,
+        genres: payload.genres || [],
+        skipFeedEvent: true,
+      });
+
       const { data, error } = await supabase
         .from("diary_reviews")
         .insert({
@@ -922,6 +1243,29 @@ export const backend = {
 
       return mapDbReview(data);
     }
+
+    const res = await apiRequest<{ review: DiaryReview }>("/api/reviews", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    if (res.ok) {
+      emitRealtime();
+      return res.data.review;
+    }
+    if (!res.unreachable) throw new Error(res.error);
+
+    await this.upsertLibraryEntry(userId, {
+      mediaKey: payload.mediaKey,
+      title: payload.mediaTitle,
+      mediaType: payload.mediaType,
+      status: "Completed",
+      rating: payload.rating,
+      statusDate: formattedDate,
+      imgUrl: payload.posterUrl,
+      releaseYear: payload.releaseYear,
+      genres: payload.genres || [],
+      skipFeedEvent: true,
+    });
 
     const db = loadSandboxDb();
     const review: DiaryReview = {
@@ -967,6 +1311,16 @@ export const backend = {
         .eq("user_id", userId);
       return;
     }
+
+    const res = await apiRequest<{ ok: boolean }>(
+      `/api/reviews/${encodeURIComponent(reviewId)}`,
+      { method: "DELETE" },
+    );
+    if (res.ok) {
+      emitRealtime();
+      return;
+    }
+
     const db = loadSandboxDb();
     db.reviews = db.reviews.filter(
       (r) => !(r.id === reviewId && r.userId === userId),
@@ -997,6 +1351,10 @@ export const backend = {
         createdAt: row.created_at,
       }));
     }
+
+    const res = await apiRequest<{ lists: CustomList[] }>("/api/lists");
+    if (res.ok) return res.data.lists;
+
     const db = loadSandboxDb();
     return [...db.lists].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   },
@@ -1021,6 +1379,12 @@ export const backend = {
         createdAt: row.created_at,
       }));
     }
+
+    const res = await apiRequest<{ items: ListItem[] }>(
+      `/api/lists/${encodeURIComponent(listId)}/items`,
+    );
+    if (res.ok) return res.data.items;
+
     const db = loadSandboxDb();
     return db.listItems
       .filter((i) => i.listId === listId)
@@ -1085,6 +1449,16 @@ export const backend = {
       };
     }
 
+    const res = await apiRequest<{ list: CustomList }>("/api/lists", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    if (res.ok) {
+      emitRealtime();
+      return res.data.list;
+    }
+    if (!res.unreachable) throw new Error(res.error);
+
     const db = loadSandboxDb();
     const list: CustomList = {
       id: newId("list"),
@@ -1117,16 +1491,17 @@ export const backend = {
 
   async addItemToList(
     listId: string,
-    media: MediaItem,
+    media: MediaItem | LightweightMediaRef,
     addedBy: string,
     note = "",
   ): Promise<void> {
-    await this.upsertMediaCache([media]);
+    const ref = toLightweightMediaRef(media);
     if (isSupabaseConfigured && supabase) {
+      await this.cacheLightweightMedia([ref]);
       await supabase.from("list_items").upsert(
         {
           list_id: listId,
-          media_key: media.mediaKey,
+          media_key: ref.mediaKey,
           added_by: addedBy,
           note,
         },
@@ -1135,15 +1510,24 @@ export const backend = {
       return;
     }
 
-    const db = loadSandboxDb();
-    const exists = db.listItems.some(
-      (i) => i.listId === listId && i.mediaKey === media.mediaKey,
+    const res = await apiRequest<{ ok: boolean }>(
+      `/api/lists/${encodeURIComponent(listId)}/items`,
+      { method: "POST", body: JSON.stringify({ media: ref, note }) },
     );
-    if (exists) return;
+    if (res.ok) {
+      emitRealtime();
+      return;
+    }
+
+    const db = loadSandboxDb();
+    db.mediaCache[ref.mediaKey] = ref;
+    if (db.listItems.some((i) => i.listId === listId && i.mediaKey === ref.mediaKey)) {
+      return;
+    }
     db.listItems.push({
       id: newId("li"),
       listId,
-      mediaKey: media.mediaKey,
+      mediaKey: ref.mediaKey,
       addedBy,
       note,
       position: db.listItems.filter((i) => i.listId === listId).length,
@@ -1156,6 +1540,14 @@ export const backend = {
   async removeItemFromList(listItemId: string): Promise<void> {
     if (isSupabaseConfigured && supabase) {
       await supabase.from("list_items").delete().eq("id", listItemId);
+      return;
+    }
+    const res = await apiRequest<{ ok: boolean }>(
+      `/api/lists/items/${encodeURIComponent(listItemId)}`,
+      { method: "DELETE" },
+    );
+    if (res.ok) {
+      emitRealtime();
       return;
     }
     const db = loadSandboxDb();
@@ -1184,7 +1576,14 @@ export const backend = {
       }
       return;
     }
-
+    const res = await apiRequest<{ ok: boolean }>(
+      `/api/lists/items/${encodeURIComponent(listItemId)}/upvote`,
+      { method: "POST" },
+    );
+    if (res.ok) {
+      emitRealtime();
+      return;
+    }
     const db = loadSandboxDb();
     const item = db.listItems.find((i) => i.id === listItemId);
     if (!item) return;
@@ -1205,6 +1604,14 @@ export const backend = {
         .eq("owner_id", userId);
       return;
     }
+    const res = await apiRequest<{ ok: boolean }>(
+      `/api/lists/${encodeURIComponent(listId)}`,
+      { method: "DELETE" },
+    );
+    if (res.ok) {
+      emitRealtime();
+      return;
+    }
     const db = loadSandboxDb();
     const owned = db.lists.some((l) => l.id === listId && l.ownerId === userId);
     if (!owned) return;
@@ -1214,6 +1621,18 @@ export const backend = {
   },
 
   async cloneList(sourceListId: string, newOwnerId: string): Promise<CustomList> {
+    if (!isSupabaseConfigured) {
+      const res = await apiRequest<{ list: CustomList }>(
+        `/api/lists/${encodeURIComponent(sourceListId)}/clone`,
+        { method: "POST" },
+      );
+      if (res.ok) {
+        emitRealtime();
+        return res.data.list;
+      }
+      if (!res.unreachable) throw new Error(res.error);
+    }
+
     const lists = await this.getLists();
     const source = lists.find((l) => l.id === sourceListId);
     if (!source) throw new Error("Source playlist not found.");
@@ -1251,6 +1670,11 @@ export const backend = {
         createdAt: f.created_at,
       }));
     }
+    const res = await apiRequest<{ friendships: Friendship[] }>(
+      `/api/friends/${encodeURIComponent(userId)}`,
+    );
+    if (res.ok) return res.data.friendships;
+
     const db = loadSandboxDb();
     return db.friendships.filter(
       (f) => f.requesterId === userId || f.addresseeId === userId,
@@ -1304,6 +1728,15 @@ export const backend = {
         body: "Accept to compare taste compatibility & share watchlists.",
         link: "/friends",
       });
+      return;
+    }
+
+    const res = await apiRequest<{ ok: boolean }>("/api/friends/request", {
+      method: "POST",
+      body: JSON.stringify({ addresseeId }),
+    });
+    if (res.ok) {
+      emitRealtime();
       return;
     }
 
@@ -1363,6 +1796,15 @@ export const backend = {
           link: "/friends",
         });
       }
+      return;
+    }
+
+    const res = await apiRequest<{ ok: boolean }>(
+      `/api/friends/${encodeURIComponent(friendshipId)}/respond`,
+      { method: "POST", body: JSON.stringify({ status }) },
+    );
+    if (res.ok) {
+      emitRealtime();
       return;
     }
 
@@ -1436,6 +1878,13 @@ export const backend = {
       };
     }
 
+    const res = await apiRequest<{
+      events: ActivityEvent[];
+      reactions: ActivityReaction[];
+      comments: ActivityComment[];
+    }>("/api/feed");
+    if (res.ok) return res.data;
+
     const db = loadSandboxDb();
     const visibleUserIds = new Set<string>();
     const acceptedFriends = new Set<string>();
@@ -1507,10 +1956,19 @@ export const backend = {
             notif_type: "reaction",
             title: `Reacted ${emoji} to your activity`,
             body: ev.media_title || "",
-            link: "/?tab=friends",
+            link: "/friends?tab=feed",
           });
         }
       }
+      return;
+    }
+
+    const res = await apiRequest<{ ok: boolean }>(
+      `/api/feed/${encodeURIComponent(eventId)}/react`,
+      { method: "POST", body: JSON.stringify({ emoji }) },
+    );
+    if (res.ok) {
+      emitRealtime();
       return;
     }
 
@@ -1532,7 +1990,7 @@ export const backend = {
           notifType: "reaction",
           title: `@${actor?.username || "friend"} reacted ${emoji} to your activity`,
           body: ev.mediaTitle,
-          link: "/?tab=friends",
+          link: "/friends?tab=feed",
           isRead: false,
           createdAt: now,
         });
@@ -1570,9 +2028,18 @@ export const backend = {
           notif_type: "comment",
           title: `Commented on your ${ev.media_title || "activity"} log`,
           body: params.hasSpoilers ? "Contains spoiler (tap to reveal)" : params.body,
-          link: "/?tab=friends",
+          link: "/friends?tab=feed",
         });
       }
+      return;
+    }
+
+    const res = await apiRequest<{ ok: boolean }>(
+      `/api/feed/${encodeURIComponent(params.eventId)}/comments`,
+      { method: "POST", body: JSON.stringify(params) },
+    );
+    if (res.ok) {
+      emitRealtime();
       return;
     }
 
@@ -1596,7 +2063,7 @@ export const backend = {
         notifType: "comment",
         title: `@${actor?.username || "friend"} commented on your ${ev.mediaTitle} log`,
         body: params.hasSpoilers ? "Contains spoiler (tap to reveal)" : params.body,
-        link: "/?tab=friends",
+        link: "/friends?tab=feed",
         isRead: false,
         createdAt: now,
       });
@@ -1607,20 +2074,21 @@ export const backend = {
   async sendRecommendation(params: {
     senderId: string;
     recipientIds: string[];
-    media: MediaItem;
+    media: MediaItem | LightweightMediaRef;
     note: string;
   }): Promise<void> {
-    await this.upsertMediaCache([params.media]);
+    const ref = toLightweightMediaRef(params.media);
     const now = new Date().toISOString();
     if (isSupabaseConfigured && supabase) {
+      await this.cacheLightweightMedia([ref]);
       await supabase.from("recommendations").insert(
         params.recipientIds.map((rid) => ({
           sender_id: params.senderId,
           recipient_id: rid,
-          media_key: params.media.mediaKey,
-          media_title: params.media.title,
-          media_type: params.media.mediaType,
-          poster_url: params.media.posterUrl,
+          media_key: ref.mediaKey,
+          media_title: ref.title,
+          media_type: ref.mediaType,
+          poster_url: ref.posterUrl,
           note: params.note,
         })),
       );
@@ -1629,7 +2097,7 @@ export const backend = {
           user_id: rid,
           actor_id: params.senderId,
           notif_type: "recommendation",
-          title: `Suggested: ${params.media.title}`,
+          title: `Suggested: ${ref.title}`,
           body: params.note || "Check your Recommendations Inbox!",
           link: "/friends?tab=inbox",
         })),
@@ -1637,17 +2105,31 @@ export const backend = {
       return;
     }
 
+    const res = await apiRequest<{ ok: boolean }>("/api/recommendations", {
+      method: "POST",
+      body: JSON.stringify({
+        recipientIds: params.recipientIds,
+        media: ref,
+        note: params.note,
+      }),
+    });
+    if (res.ok) {
+      emitRealtime();
+      return;
+    }
+
     const db = loadSandboxDb();
+    db.mediaCache[ref.mediaKey] = ref;
     const sender = db.users.find((u) => u.id === params.senderId);
     params.recipientIds.forEach((rid) => {
       db.recommendations.unshift({
         id: newId("rec"),
         senderId: params.senderId,
         recipientId: rid,
-        mediaKey: params.media.mediaKey,
-        mediaTitle: params.media.title,
-        mediaType: params.media.mediaType,
-        posterUrl: params.media.posterUrl,
+        mediaKey: ref.mediaKey,
+        mediaTitle: ref.title,
+        mediaType: ref.mediaType,
+        posterUrl: ref.posterUrl,
         note: params.note.trim(),
         status: "pending",
         replyText: "",
@@ -1658,7 +2140,7 @@ export const backend = {
         userId: rid,
         actorId: params.senderId,
         notifType: "recommendation",
-        title: `@${sender?.username || "friend"} suggested ${params.media.title}`,
+        title: `@${sender?.username || "friend"} suggested ${ref.title}`,
         body: params.note.trim() || "Open Recommendations Inbox to respond.",
         link: "/friends?tab=inbox",
         isRead: false,
@@ -1689,6 +2171,12 @@ export const backend = {
         createdAt: r.created_at,
       }));
     }
+
+    const res = await apiRequest<{ recommendations: DirectRecommendation[] }>(
+      `/api/recommendations/${encodeURIComponent(userId)}`,
+    );
+    if (res.ok) return res.data.recommendations;
+
     const db = loadSandboxDb();
     return db.recommendations
       .filter((r) => r.recipientId === userId || r.senderId === userId)
@@ -1701,6 +2189,17 @@ export const backend = {
     replyText: string,
     userId: string,
   ): Promise<void> {
+    if (!isSupabaseConfigured) {
+      const res = await apiRequest<{ ok: boolean }>(
+        `/api/recommendations/${encodeURIComponent(recId)}/respond`,
+        { method: "POST", body: JSON.stringify({ status, replyText }) },
+      );
+      if (res.ok) {
+        emitRealtime();
+        return;
+      }
+    }
+
     if (status === "watchlisted") {
       const recs = await this.getRecommendationsForUser(userId);
       const rec = recs.find((r) => r.id === recId);
@@ -1712,7 +2211,8 @@ export const backend = {
           mediaType: rec.mediaType,
           status: "Plan to Watch",
           imgUrl: rec.posterUrl,
-          genres: cached?.genres || [],
+          releaseYear: cached?.releaseYear || "",
+          genres: [],
         });
       }
     }
@@ -1757,6 +2257,10 @@ export const backend = {
         };
       });
     }
+
+    const res = await apiRequest<{ polls: WatchPoll[] }>("/api/polls");
+    if (res.ok) return res.data.polls;
+
     const db = loadSandboxDb();
     return [...db.polls].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   },
@@ -1802,6 +2306,15 @@ export const backend = {
         votes: {},
         createdAt: data.created_at,
       };
+    }
+
+    const res = await apiRequest<{ poll: WatchPoll }>("/api/polls", {
+      method: "POST",
+      body: JSON.stringify(params),
+    });
+    if (res.ok) {
+      emitRealtime();
+      return res.data.poll;
     }
 
     const db = loadSandboxDb();
@@ -1851,7 +2364,14 @@ export const backend = {
       );
       return;
     }
-
+    const res = await apiRequest<{ ok: boolean }>(
+      `/api/polls/${encodeURIComponent(pollId)}/vote`,
+      { method: "POST", body: JSON.stringify({ optionMediaKey }) },
+    );
+    if (res.ok) {
+      emitRealtime();
+      return;
+    }
     const db = loadSandboxDb();
     const poll = db.polls.find((p) => p.id === pollId);
     if (!poll) return;
@@ -1879,6 +2399,11 @@ export const backend = {
         createdAt: n.created_at,
       }));
     }
+    const res = await apiRequest<{ notifications: AppNotification[] }>(
+      `/api/notifications/${encodeURIComponent(userId)}`,
+    );
+    if (res.ok) return res.data.notifications;
+
     const db = loadSandboxDb();
     return db.notifications
       .filter((n) => n.userId === userId)
@@ -1894,6 +2419,13 @@ export const backend = {
         .eq("is_read", false);
       return;
     }
+    const res = await apiRequest<{ ok: boolean }>("/api/notifications/read-all", {
+      method: "POST",
+    });
+    if (res.ok) {
+      emitRealtime();
+      return;
+    }
     const db = loadSandboxDb();
     db.notifications.forEach((n) => {
       if (n.userId === userId) n.isRead = true;
@@ -1907,6 +2439,14 @@ export const backend = {
         .from("notifications")
         .update({ is_read: true })
         .eq("id", notifId);
+      return;
+    }
+    const res = await apiRequest<{ ok: boolean }>(
+      `/api/notifications/${encodeURIComponent(notifId)}/read`,
+      { method: "POST" },
+    );
+    if (res.ok) {
+      emitRealtime();
       return;
     }
     const db = loadSandboxDb();
@@ -1931,23 +2471,14 @@ function mapDbProfile(row: Record<string, unknown>, email?: string): UserProfile
   };
 }
 
-function mapDbMedia(row: Record<string, unknown>): MediaItem {
+function mapDbLightweightRef(row: Record<string, unknown>): LightweightMediaRef {
   return {
     mediaKey: String(row.media_key),
     externalId: String(row.external_id),
     mediaType: row.media_type as MediaType,
     title: String(row.title),
-    overview: String(row.overview || ""),
     posterUrl: String(row.poster_url || ""),
-    backdropUrl: String(row.backdrop_url || ""),
     releaseYear: String(row.release_year || ""),
-    runtimeOrMeta: String(row.runtime_or_meta || ""),
-    communityScore: Number(row.community_score || 0),
-    youtubeTrailerKey: String(row.youtube_trailer_key || ""),
-    genres: (row.genres as string[]) || [],
-    platforms: (row.platforms as string[]) || [],
-    castCrew: (row.cast_crew as MediaItem["castCrew"]) || [],
-    similarKeys: (row.similar_keys as string[]) || [],
   };
 }
 
@@ -1964,6 +2495,7 @@ function mapDbLibraryEntry(row: Record<string, unknown>): LibraryEntry {
     dateAdded: String(row.date_added || ""),
     statusDate: String(row.status_date || ""),
     imgUrl: String(row.img_url || ""),
+    releaseYear: String(row.release_year || ""),
     genres: (row.genres as string[]) || [],
     updatedAt: String(row.updated_at || new Date().toISOString()),
   };

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { MediaCard } from "../components/MediaCard";
 import { HorizontalCarousel } from "../components/ui/HorizontalCarousel";
@@ -7,66 +7,55 @@ import { SkeletonGrid } from "../components/ui/SkeletonCard";
 import { useToast } from "../components/ui/ToastContext";
 import { useAuth } from "../context/AuthContext";
 import { CURATED_CATALOG, makePosterFallbackSvg } from "../data/curatedCatalog";
-import { detectLegacyLocalStorage } from "../features/migration/migrationEngine";
-import { backend, formatTodayDDMMYYYY } from "../services/backend";
+import { backend } from "../services/backend";
 import { mediaApi } from "../services/mediaApi";
-import type { MediaItem, MediaStatus, MediaType } from "../types/models";
+import type { MediaItem, MediaType } from "../types/models";
 
-interface HomeDiscoverPageProps {
-  onOpenMigration: () => void;
-  friendsFeedSlot?: React.ReactNode;
-}
-
-export function HomeDiscoverPage({
-  onOpenMigration,
-  friendsFeedSlot,
-}: HomeDiscoverPageProps) {
+export function HomeDiscoverPage() {
   const { user } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
 
-  const initialTab =
-    searchParams.get("tab") === "friends"
-      ? "friends"
-      : searchParams.get("tab") === "quickadd"
-        ? "quickadd"
-        : "discover";
-  const [homeTab, setHomeTab] = useState<"discover" | "friends" | "quickadd">(initialTab);
   const [loading, setLoading] = useState(true);
-  const [featured, setFeatured] = useState<MediaItem>(CURATED_CATALOG[0]);
+  const [spotlights, setSpotlights] = useState<MediaItem[]>([CURATED_CATALOG[0]]);
+  const [activeSpotlightIdx, setActiveSpotlightIdx] = useState(0);
   const [trending, setTrending] = useState<MediaItem[]>([]);
-  const [topRated, setTopRated] = useState<MediaItem[]>([]);
-  const [popularGames, setPopularGames] = useState<MediaItem[]>([]);
-  const [topAnime, setTopAnime] = useState<MediaItem[]>([]);
+  const [topRatedMovies, setTopRatedMovies] = useState<MediaItem[]>([]);
+  const [popularTv, setPopularTv] = useState<MediaItem[]>([]);
+  const [topGames, setTopGames] = useState<MediaItem[]>([]);
+  const [popularAnime, setPopularAnime] = useState<MediaItem[]>([]);
   const [allGenres, setAllGenres] = useState<string[]>([]);
 
   const [selectedCategory, setSelectedCategory] = useState<MediaType | "All">("All");
   const [selectedGenre, setSelectedGenre] = useState<string>(
     searchParams.get("genre") || "All",
   );
+  const [browseItems, setBrowseItems] = useState<MediaItem[]>([]);
+  const [browsePage, setBrowsePage] = useState(1);
+  const [browseLoading, setBrowseLoading] = useState(false);
+
   const [trailerOpen, setTrailerOpen] = useState(false);
+  const [trailerKey, setTrailerKey] = useState("");
+  const [trailerTitle, setTrailerTitle] = useState("");
+  const [trailerLoading, setTrailerLoading] = useState(false);
 
-  // Quick-add v1 form state
-  const [quickTitle, setQuickTitle] = useState("");
-  const [quickType, setQuickType] = useState<MediaType>("Anime");
-  const [quickStatus, setQuickStatus] = useState<MediaStatus>("Watching");
-  const [quickDate, setQuickDate] = useState("");
-  const [quickImg, setQuickImg] = useState("");
-  const [quickMatch, setQuickMatch] = useState<MediaItem | null>(null);
-  const [suggestions, setSuggestions] = useState<MediaItem[]>([]);
-
-  const legacyDetected = useMemo(() => detectLegacyLocalStorage(), []);
-
+  // Redirect legacy home tabs cleanly to their dedicated pages
   useEffect(() => {
     const paramTab = searchParams.get("tab");
-    if (paramTab === "friends") setHomeTab("friends");
-    else if (paramTab === "quickadd") setHomeTab("quickadd");
-    else setHomeTab("discover");
+    if (paramTab === "friends") {
+      navigate("/friends?tab=feed", { replace: true });
+      return;
+    }
+    if (paramTab === "quickadd") {
+      navigate("/profile?quickadd=1", { replace: true });
+      return;
+    }
     const paramGenre = searchParams.get("genre");
     if (paramGenre) setSelectedGenre(paramGenre);
-  }, [searchParams]);
+  }, [searchParams, navigate]);
 
+  // Load live global discovery shelves from TMDB / RAWG / Jikan / AniList / TVmaze / iTunes / Steam
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -74,11 +63,13 @@ export function HomeDiscoverPage({
       .getDiscoveryShelves()
       .then((data) => {
         if (!active) return;
-        setFeatured(data.featured);
+        setSpotlights(data.spotlights?.length ? data.spotlights : [data.featured]);
+        setActiveSpotlightIdx(0);
         setTrending(data.trending);
-        setTopRated(data.topRated);
-        setPopularGames(data.popularGames);
-        setTopAnime(data.topAnime);
+        setTopRatedMovies(data.topRatedMovies);
+        setPopularTv(data.popularTv);
+        setTopGames(data.topGames);
+        setPopularAnime(data.popularAnime);
         setAllGenres(data.allGenres);
       })
       .finally(() => {
@@ -89,28 +80,48 @@ export function HomeDiscoverPage({
     };
   }, []);
 
-  // Debounced autocomplete for Quick-Add bar (preserving v1 workflow)
+  // Load live global Browse results whenever Category or Genre changes
   useEffect(() => {
-    const q = quickTitle.trim();
-    if (q.length < 2) {
-      setSuggestions([]);
-      return;
-    }
-    const t = window.setTimeout(async () => {
-      const res = await mediaApi.searchMedia(q, quickType);
-      setSuggestions(res.slice(0, 5));
-    }, 350);
-    return () => window.clearTimeout(t);
-  }, [quickTitle, quickType]);
+    let active = true;
+    setBrowseLoading(true);
+    setBrowsePage(1);
+    mediaApi
+      .browseGlobalCatalog({
+        category: selectedCategory,
+        genre: selectedGenre,
+        page: 1,
+      })
+      .then((items) => {
+        if (active) setBrowseItems(items);
+      })
+      .finally(() => {
+        if (active) setBrowseLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedCategory, selectedGenre]);
 
-  const browseItems = useMemo(() => {
-    const pool = mediaApi.getAllKnownMedia();
-    return pool.filter((item) => {
-      const catOk = selectedCategory === "All" || item.mediaType === selectedCategory;
-      const genOk = selectedGenre === "All" || item.genres.includes(selectedGenre);
-      return catOk && genOk;
-    });
-  }, [selectedCategory, selectedGenre, trending]);
+  const handleLoadMore = async () => {
+    const nextPage = browsePage + 1;
+    setBrowseLoading(true);
+    try {
+      const more = await mediaApi.browseGlobalCatalog({
+        category: selectedCategory,
+        genre: selectedGenre,
+        page: nextPage,
+      });
+      setBrowseItems((prev) => {
+        const seen = new Set(prev.map((x) => x.mediaKey));
+        return [...prev, ...more.filter((m) => !seen.has(m.mediaKey))];
+      });
+      setBrowsePage(nextPage);
+    } finally {
+      setBrowseLoading(false);
+    }
+  };
+
+  const featured = spotlights[activeSpotlightIdx] || spotlights[0] || CURATED_CATALOG[0];
 
   const handleHeroWatchlist = async () => {
     if (!user) {
@@ -118,341 +129,242 @@ export function HomeDiscoverPage({
       navigate("/auth");
       return;
     }
-    await backend.upsertMediaCache([featured]);
     await backend.upsertLibraryEntry(user.id, {
       mediaKey: featured.mediaKey,
       title: featured.title,
       mediaType: featured.mediaType,
       status: "Plan to Watch",
       imgUrl: featured.posterUrl,
+      releaseYear: featured.releaseYear,
       genres: featured.genres,
     });
-    showToast(`Added "${featured.title}" to Watchlist!`);
+    showToast(`Added "${featured.title}" to your Watchlist!`);
   };
 
-  const handleQuickAddSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const clean = quickTitle.trim();
-    if (!clean) {
-      showToast("Please enter a title first.", "error");
+  const handleOpenTrailer = async () => {
+    setTrailerTitle(featured.title);
+    if (featured.youtubeTrailerKey) {
+      setTrailerKey(featured.youtubeTrailerKey);
+      setTrailerOpen(true);
       return;
     }
-    if (!user) {
-      showToast("Please sign in to save entries to your cloud vault.", "info");
-      navigate("/auth");
-      return;
+    setTrailerKey("");
+    setTrailerOpen(true);
+    setTrailerLoading(true);
+    try {
+      const det = await mediaApi.getMediaDetails(
+        featured.mediaType,
+        featured.externalId,
+        featured.title,
+      );
+      setTrailerKey(det?.youtubeTrailerKey || "");
+    } finally {
+      setTrailerLoading(false);
     }
+  };
 
-    const enriched =
-      quickMatch ||
-      (await mediaApi.enrichLegacyItem({
-        title: clean,
-        mediaType: quickType,
-        imgUrl: quickImg,
-      }));
-
-    let formattedDate = formatTodayDDMMYYYY();
-    if (quickDate) {
-      const p = quickDate.split("-");
-      if (p.length === 3) formattedDate = `${p[2]}/${p[1]}/${p[0]}`;
+  const handleTagFilter = (val: string) => {
+    if (val === "Movie" || val === "TV-Show" || val === "Anime" || val === "Game") {
+      setSelectedCategory(val);
+    } else {
+      setSelectedGenre(val);
     }
-
-    await backend.upsertMediaCache([enriched]);
-    await backend.upsertLibraryEntry(user.id, {
-      mediaKey: enriched.mediaKey,
-      title: clean,
-      mediaType: quickType,
-      status: quickStatus,
-      dateAdded: formatTodayDDMMYYYY(),
-      statusDate: formattedDate,
-      imgUrl: quickImg || enriched.posterUrl,
-      genres: enriched.genres,
+    document.getElementById("global-browse-section")?.scrollIntoView({
+      behavior: "smooth",
+      block: "start",
     });
-
-    setQuickTitle("");
-    setQuickDate("");
-    setQuickImg("");
-    setQuickMatch(null);
-    setSuggestions([]);
-    showToast("Added to your vault!");
   };
 
   return (
     <main className="container">
-      {legacyDetected.items.length > 0 && (
-        <div className="migration-banner">
-          <div>
-            <strong>Detected {legacyDetected.items.length} titles in browser localStorage!</strong>
-            <div style={{ fontSize: "13px", color: "var(--mv-text-muted)" }}>
-              Import your existing MediaVault v1 items safely with automatic trailer & metadata enrichment.
-            </div>
+      {/* Global Hero Spotlight Banner */}
+      <section className="hero-banner">
+        <img
+          src={
+            featured.backdropUrl ||
+            featured.posterUrl ||
+            makePosterFallbackSvg(featured.title, featured.mediaType)
+          }
+          alt={featured.title}
+          className="hero-backdrop-img"
+        />
+        <div className="hero-gradient" />
+        <div className="hero-content">
+          <div className="hero-kicker">
+            <i className="fa-solid fa-earth-americas" />
+            <span>Global Spotlight • {featured.mediaType}</span>
+            {featured.releaseYear && <span>• {featured.releaseYear}</span>}
+            {featured.communityScore > 0 && (
+              <span style={{ color: "#f1c40f" }}>
+                ★ {featured.communityScore.toFixed(1)}
+              </span>
+            )}
           </div>
-          <button type="button" className="btn-primary" onClick={onOpenMigration}>
-            <i className="fa-solid fa-cloud-arrow-up" /> Import to My Account
-          </button>
-        </div>
-      )}
-
-      {/* Mode Switcher */}
-      <div className="tab-bar">
-        <button
-          type="button"
-          className={`tab-btn ${homeTab === "discover" ? "active" : ""}`}
-          onClick={() => {
-            setHomeTab("discover");
-            setSearchParams({});
-          }}
-        >
-          <i className="fa-solid fa-compass" /> Discover Hub
-        </button>
-        <button
-          type="button"
-          className={`tab-btn ${homeTab === "friends" ? "active" : ""}`}
-          onClick={() => {
-            setHomeTab("friends");
-            setSearchParams({ tab: "friends" });
-          }}
-        >
-          <i className="fa-solid fa-user-group" /> Friends Live Feed
-        </button>
-        <button
-          type="button"
-          className={`tab-btn ${homeTab === "quickadd" ? "active" : ""}`}
-          onClick={() => {
-            setHomeTab("quickadd");
-            setSearchParams({ tab: "quickadd" });
-          }}
-        >
-          <i className="fa-solid fa-plus" /> Quick-Add to Vault
-        </button>
-      </div>
-
-      {homeTab === "friends" ? (
-        friendsFeedSlot || (
-          <section className="panel-card">
-            <h3>Friends Activity Feed</h3>
-            <p style={{ color: "var(--mv-text-muted)", marginTop: "8px" }}>
-              Follow friends in the Social Hub to see live reviews, emoji reactions, and spoiler-shielded discussions.
-            </p>
-          </section>
-        )
-      ) : homeTab === "quickadd" ? (
-        <section className="form-section">
-          <h3 style={{ marginBottom: "14px" }}>Quick-Add to Vault</h3>
-          <form className="input-group" onSubmit={(e) => void handleQuickAddSubmit(e)}>
-            <div className="autocomplete-wrapper">
-              <input
-                type="text"
-                className="mv-input"
-                placeholder="e.g., Berserk, Interstellar, Elden Ring..."
-                value={quickTitle}
-                onChange={(e) => {
-                  setQuickTitle(e.target.value);
-                  setQuickMatch(null);
-                }}
-                autoComplete="off"
-              />
-              {suggestions.length > 0 && (
-                <ul className="suggestions-list">
-                  {suggestions.map((item) => (
-                    <li
-                      key={item.mediaKey}
-                      onClick={() => {
-                        setQuickTitle(item.title);
-                        setQuickImg(item.posterUrl);
-                        setQuickMatch(item);
-                        setSuggestions([]);
-                      }}
-                    >
-                      <img
-                        src={item.posterUrl || makePosterFallbackSvg(item.title, item.mediaType)}
-                        alt={item.title}
-                      />
-                      <span>
-                        {item.title}{" "}
-                        <small style={{ opacity: 0.7 }}>
-                          ({item.mediaType}{item.releaseYear ? ` • ${item.releaseYear}` : ""})
-                        </small>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-
-            <select
-              className="mv-select"
-              value={quickType}
-              onChange={(e) => setQuickType(e.target.value as MediaType)}
-            >
-              <option value="Anime">Anime</option>
-              <option value="Movie">Movie</option>
-              <option value="TV-Show">TV Show</option>
-              <option value="Game">Game</option>
-            </select>
-
-            <select
-              className="mv-select"
-              value={quickStatus}
-              onChange={(e) => setQuickStatus(e.target.value as MediaStatus)}
-            >
-              <option value="Watching">Currently Watching</option>
-              <option value="Completed">Completed</option>
-              <option value="Plan to Watch">Plan to Watch</option>
-            </select>
-
-            <input
-              type="date"
-              className="mv-input"
-              value={quickDate}
-              onChange={(e) => setQuickDate(e.target.value)}
-            />
-
-            <button type="submit" className="add-btn">
-              Add to vault
-            </button>
-          </form>
-        </section>
-      ) : (
-        <>
-          {/* Hero Featured Banner */}
-          <section className="hero-banner">
-            <img
-              src={
-                featured.backdropUrl ||
-                featured.posterUrl ||
-                makePosterFallbackSvg(featured.title, featured.mediaType)
+          <h1 className="hero-title">{featured.title}</h1>
+          <div className="card-badges-row">
+            {featured.genres.map((g) => (
+              <span
+                key={g}
+                className="badge"
+                onClick={() => handleTagFilter(g)}
+              >
+                {g}
+              </span>
+            ))}
+          </div>
+          <p className="hero-overview">{featured.overview}</p>
+          <div className="hero-actions">
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() =>
+                navigate(
+                  `/media/${encodeURIComponent(featured.mediaType)}/${encodeURIComponent(featured.externalId)}`,
+                )
               }
-              alt={featured.title}
-              className="hero-backdrop-img"
-            />
-            <div className="hero-gradient" />
-            <div className="hero-content">
-              <div className="hero-kicker">
-                <i className="fa-solid fa-fire" />
-                <span>Featured Tonight • {featured.mediaType}</span>
-                {featured.communityScore > 0 && (
-                  <span style={{ color: "#f1c40f" }}>★ {featured.communityScore.toFixed(1)}</span>
-                )}
-              </div>
-              <h1 className="hero-title">{featured.title}</h1>
-              <div className="card-badges-row">
-                {featured.genres.map((g) => (
-                  <span
-                    key={g}
-                    className="badge"
-                    onClick={() => setSelectedGenre(g)}
-                  >
-                    {g}
-                  </span>
-                ))}
-              </div>
-              <p className="hero-overview">{featured.overview}</p>
-              <div className="hero-actions">
+            >
+              <i className="fa-solid fa-circle-info" /> View Details & Reviews
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => void handleOpenTrailer()}
+            >
+              <i className="fa-solid fa-play" /> Watch Trailer
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => void handleHeroWatchlist()}
+            >
+              <i className="fa-solid fa-bookmark" /> + Watchlist
+            </button>
+          </div>
+
+          {spotlights.length > 1 && (
+            <div style={{ display: "flex", gap: "8px", marginTop: "14px", flexWrap: "wrap" }}>
+              {spotlights.map((sp, idx) => (
                 <button
+                  key={sp.mediaKey}
                   type="button"
-                  className="btn-primary"
-                  onClick={() =>
-                    navigate(
-                      `/media/${encodeURIComponent(featured.mediaType)}/${encodeURIComponent(featured.externalId)}`,
-                    )
-                  }
-                >
-                  <i className="fa-solid fa-circle-info" /> View Details & Reviews
-                </button>
-                {featured.youtubeTrailerKey && (
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    onClick={() => setTrailerOpen(true)}
-                  >
-                    <i className="fa-solid fa-play" /> Watch Trailer
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={() => void handleHeroWatchlist()}
-                >
-                  <i className="fa-solid fa-bookmark" /> + Watchlist
-                </button>
-              </div>
+                  aria-label={`Spotlight ${idx + 1}: ${sp.title}`}
+                  onClick={() => setActiveSpotlightIdx(idx)}
+                  style={{
+                    width: idx === activeSpotlightIdx ? "28px" : "10px",
+                    height: "10px",
+                    borderRadius: "999px",
+                    border: "none",
+                    cursor: "pointer",
+                    transition: "all 0.2s ease",
+                    background:
+                      idx === activeSpotlightIdx
+                        ? "var(--mv-accent)"
+                        : "rgba(255,255,255,0.45)",
+                  }}
+                />
+              ))}
             </div>
-          </section>
+          )}
+        </div>
+      </section>
 
-          {loading ? (
-            <SkeletonGrid count={6} />
-          ) : (
-            <div style={{ display: "grid", gap: "32px" }}>
-              <ShelfRow
-                title="Trending This Week"
-                items={trending}
-                onTagClick={(val) => {
-                  if (val === "Movie" || val === "TV-Show" || val === "Anime" || val === "Game") {
-                    setSelectedCategory(val);
-                  } else {
-                    setSelectedGenre(val);
-                  }
-                }}
-              />
+      {loading ? (
+        <SkeletonGrid count={6} />
+      ) : (
+        <div style={{ display: "grid", gap: "34px" }}>
+          <ShelfRow
+            title="Trending This Week"
+            items={trending}
+            onTagClick={handleTagFilter}
+          />
+          <ShelfRow
+            title="Top Rated Movies"
+            items={topRatedMovies}
+            onTagClick={handleTagFilter}
+          />
+          <ShelfRow
+            title="Popular TV Shows"
+            items={popularTv}
+            onTagClick={handleTagFilter}
+          />
+          <ShelfRow
+            title="Top Video Games"
+            items={topGames}
+            onTagClick={handleTagFilter}
+          />
+          <ShelfRow
+            title="Popular Anime"
+            items={popularAnime}
+            onTagClick={handleTagFilter}
+          />
 
-              <ShelfRow
-                title="Top Rated Cinema & TV"
-                items={topRated}
-                onTagClick={(val) => setSelectedGenre(val)}
-              />
+          {/* Live Global Browse by Category & Genre */}
+          <section id="global-browse-section">
+            <div className="shelf-header">
+              <h2 className="shelf-title">Browse Global Catalog by Category & Genre</h2>
+              <span style={{ fontSize: "12px", color: "var(--mv-text-muted)" }}>
+                Live from global APIs • Personal items stay in{" "}
+                <button
+                  type="button"
+                  style={{
+                    background: "none",
+                    border: "none",
+                    padding: 0,
+                    color: "var(--mv-accent)",
+                    cursor: "pointer",
+                    fontWeight: 700,
+                    fontSize: "12px",
+                  }}
+                  onClick={() => navigate("/profile")}
+                >
+                  Profile / My Vault
+                </button>
+              </span>
+            </div>
 
-              <ShelfRow
-                title="Popular Video Games"
-                items={popularGames}
-                onTagClick={(val) => setSelectedGenre(val)}
-              />
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginBottom: "12px" }}>
+              {(["All", "Movie", "TV-Show", "Anime", "Game"] as const).map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  className={`badge ${selectedCategory === cat ? "badge-active" : ""}`}
+                  onClick={() => setSelectedCategory(cat)}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
 
-              <ShelfRow
-                title="Top Anime Picks"
-                items={topAnime}
-                onTagClick={(val) => setSelectedGenre(val)}
-              />
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginBottom: "20px" }}>
+              <button
+                type="button"
+                className={`badge ${selectedGenre === "All" ? "badge-active" : ""}`}
+                onClick={() => setSelectedGenre("All")}
+              >
+                All Genres
+              </button>
+              {allGenres.map((genre) => (
+                <button
+                  key={genre}
+                  type="button"
+                  className={`badge ${selectedGenre === genre ? "badge-active" : ""}`}
+                  onClick={() => setSelectedGenre(genre)}
+                >
+                  {genre}
+                </button>
+              ))}
+            </div>
 
-              {/* Browse by Category & Genre */}
-              <section>
-                <div className="shelf-header">
-                  <h2 className="shelf-title">Browse by Category & Genre</h2>
-                </div>
-
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginBottom: "12px" }}>
-                  {(["All", "Movie", "TV-Show", "Anime", "Game"] as const).map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      className={`badge ${selectedCategory === cat ? "badge-active" : ""}`}
-                      onClick={() => setSelectedCategory(cat)}
-                    >
-                      {cat}
-                    </button>
-                  ))}
-                </div>
-
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginBottom: "20px" }}>
-                  <button
-                    type="button"
-                    className={`badge ${selectedGenre === "All" ? "badge-active" : ""}`}
-                    onClick={() => setSelectedGenre("All")}
-                  >
-                    All Genres
-                  </button>
-                  {allGenres.map((genre) => (
-                    <button
-                      key={genre}
-                      type="button"
-                      className={`badge ${selectedGenre === genre ? "badge-active" : ""}`}
-                      onClick={() => setSelectedGenre(genre)}
-                    >
-                      {genre}
-                    </button>
-                  ))}
-                </div>
-
+            {browseLoading && browseItems.length === 0 ? (
+              <SkeletonGrid count={6} />
+            ) : browseItems.length === 0 ? (
+              <div className="panel-card" style={{ textAlign: "center" }}>
+                <p style={{ color: "var(--mv-text-muted)" }}>
+                  No global titles found for {selectedCategory} / {selectedGenre}. Try another filter.
+                </p>
+              </div>
+            ) : (
+              <>
                 <div className="gallery">
                   {browseItems.map((item) => (
                     <MediaCard
@@ -464,39 +376,55 @@ export function HomeDiscoverPage({
                       releaseYear={item.releaseYear}
                       genres={item.genres}
                       communityScore={item.communityScore}
-                      onFilterClick={(val) => {
-                        if (val === "Movie" || val === "TV-Show" || val === "Anime" || val === "Game") {
-                          setSelectedCategory(val);
-                        } else {
-                          setSelectedGenre(val);
-                        }
-                      }}
+                      onFilterClick={handleTagFilter}
                     />
                   ))}
                 </div>
-              </section>
-            </div>
-          )}
-        </>
+                <div style={{ display: "flex", justifyContent: "center", marginTop: "24px" }}>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    disabled={browseLoading}
+                    onClick={() => void handleLoadMore()}
+                  >
+                    {browseLoading ? (
+                      <>
+                        <i className="fa-solid fa-spinner fa-spin" /> Loading Global Titles...
+                      </>
+                    ) : (
+                      <>
+                        <i className="fa-solid fa-plus" /> Load More Global Titles
+                      </>
+                    )}
+                  </button>
+                </div>
+              </>
+            )}
+          </section>
+        </div>
       )}
 
       <Modal
         open={trailerOpen}
         onClose={() => setTrailerOpen(false)}
-        title={`${featured.title} — Official Trailer`}
+        title={`${trailerTitle} — Official Trailer`}
         size="lg"
       >
-        {featured.youtubeTrailerKey ? (
+        {trailerLoading ? (
+          <p style={{ color: "var(--mv-text-muted)" }}>Loading trailer...</p>
+        ) : trailerKey ? (
           <div className="yt-iframe-wrap">
             <iframe
-              src={`https://www.youtube.com/embed/${featured.youtubeTrailerKey}?autoplay=1`}
-              title={`${featured.title} Trailer`}
+              src={`https://www.youtube.com/embed/${trailerKey}?autoplay=1`}
+              title={`${trailerTitle} Trailer`}
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
               allowFullScreen
             />
           </div>
         ) : (
-          <p style={{ color: "var(--mv-text-muted)" }}>Trailer unavailable.</p>
+          <p style={{ color: "var(--mv-text-muted)" }}>
+            Trailer unavailable right now. Open Details to view synopsis, cast, and similar titles.
+          </p>
         )}
       </Modal>
     </main>

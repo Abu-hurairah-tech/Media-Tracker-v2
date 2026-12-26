@@ -8,11 +8,13 @@ import type {
   DirectRecommendation,
   Friendship,
   LibraryEntry,
+  LightweightMediaRef,
   ListItem,
   MediaItem,
   UserProfile,
   WatchPoll,
 } from "../types/models";
+import { toLightweightMediaRef } from "../types/models";
 
 export function makeAvatarSvg(initials: string, bg: string): string {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><rect width="120" height="120" rx="60" fill="${bg}"/><text x="60" y="68" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="44" font-weight="700" fill="#ffffff">${initials}</text></svg>`;
@@ -50,7 +52,8 @@ export const PRESET_AVATARS: Array<{ label: string; url: string }> = [
 export interface SandboxDatabase {
   users: Array<UserProfile & { password?: string }>;
   activeUserId: string | null;
-  mediaCache: Record<string, MediaItem>;
+  /** Lightweight metadata only — never duplicates full global catalog */
+  mediaCache: Record<string, LightweightMediaRef>;
   library: LibraryEntry[];
   reviews: DiaryReview[];
   lists: CustomList[];
@@ -385,9 +388,9 @@ export const SEED_MEDIA_ITEMS: MediaItem[] = [
 ];
 
 export function createInitialSandboxDb(): SandboxDatabase {
-  const mediaCache: Record<string, MediaItem> = {};
+  const mediaCache: Record<string, LightweightMediaRef> = {};
   SEED_MEDIA_ITEMS.forEach((m) => {
-    mediaCache[m.mediaKey] = m;
+    mediaCache[m.mediaKey] = toLightweightMediaRef(m);
   });
 
   const users: Array<UserProfile & { password?: string }> = [

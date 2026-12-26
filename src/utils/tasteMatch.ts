@@ -4,6 +4,7 @@ import type {
   MediaType,
   WatchPoll,
 } from "../types/models";
+import { splitMediaKey } from "../types/models";
 
 export interface TasteComparisonItem {
   mediaKey: string;
@@ -141,21 +142,52 @@ export function buildRoulettePool(params: {
       });
   });
 
+  // Merge catalog with lightweight MediaItems synthesized from participants' watchlists
+  const catalogByKey = new Map<string, MediaItem>();
+  catalog.forEach((m) => catalogByKey.set(m.mediaKey, m));
+  libraries.forEach((lib) => {
+    lib
+      .filter((e) => e.status === "Plan to Watch")
+      .forEach((e) => {
+        if (!catalogByKey.has(e.mediaKey)) {
+          const parsed = splitMediaKey(e.mediaKey);
+          catalogByKey.set(e.mediaKey, {
+            mediaKey: e.mediaKey,
+            externalId: parsed.externalId,
+            mediaType: e.mediaType,
+            title: e.title,
+            overview: "",
+            posterUrl: e.imgUrl,
+            backdropUrl: e.imgUrl,
+            releaseYear: e.releaseYear || "",
+            runtimeOrMeta: e.mediaType,
+            communityScore: 0,
+            youtubeTrailerKey: "",
+            genres: e.genres || [],
+            platforms: [],
+            castCrew: [],
+            similarKeys: [],
+          });
+        }
+      });
+  });
+  const combinedCatalog = Array.from(catalogByKey.values());
+
   const catFilter = (m: MediaItem) =>
     (mediaTypeFilter === "All" || m.mediaType === mediaTypeFilter) &&
     (genreFilter === "All" || m.genres.includes(genreFilter));
 
-  const shared = catalog.filter(
+  const shared = combinedCatalog.filter(
     (m) => (watchlistCounts.get(m.mediaKey) || 0) >= 2 && catFilter(m),
   );
   if (shared.length > 0) return shared;
 
-  const anyWatchlist = catalog.filter(
+  const anyWatchlist = combinedCatalog.filter(
     (m) => (watchlistCounts.get(m.mediaKey) || 0) >= 1 && catFilter(m),
   );
   if (anyWatchlist.length > 0) return anyWatchlist;
 
-  return catalog.filter(catFilter);
+  return combinedCatalog.filter(catFilter);
 }
 
 export function pickRouletteCandidate(

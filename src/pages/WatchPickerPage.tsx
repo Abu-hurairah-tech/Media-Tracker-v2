@@ -33,6 +33,8 @@ export function WatchPickerPage() {
 
   const [polls, setPolls] = useState<WatchPoll[]>([]);
   const [pollTitle, setPollTitle] = useState("Friday Night Watch Poll");
+  const [pollSlotSearch, setPollSlotSearch] = useState(["", "", ""]);
+  const [pollSlotResults, setPollSlotResults] = useState<MediaItem[][]>([[], [], []]);
   const [pollOptions, setPollOptions] = useState<WatchPollOption[]>(() =>
     CURATED_CATALOG.slice(0, 3).map((m) => ({
       mediaKey: m.mediaKey,
@@ -243,31 +245,80 @@ export function WatchPickerPage() {
               required
             />
             {[0, 1, 2].map((slot) => (
-              <select
-                key={slot}
-                className="mv-select"
-                value={pollOptions[slot]?.mediaKey || ""}
-                onChange={(e) => {
-                  const found = catalogPool.find((m) => m.mediaKey === e.target.value);
-                  if (!found) return;
-                  setPollOptions((prev) => {
-                    const next = [...prev];
-                    next[slot] = {
-                      mediaKey: found.mediaKey,
-                      title: found.title,
-                      mediaType: found.mediaType,
-                      posterUrl: found.posterUrl,
-                    };
-                    return next;
-                  });
-                }}
-              >
-                {catalogPool.map((m) => (
-                  <option key={m.mediaKey} value={m.mediaKey}>
-                    Option {slot + 1}: {m.title} ({m.mediaType})
-                  </option>
-                ))}
-              </select>
+              <div key={slot} style={{ position: "relative" }}>
+                <div style={{ fontSize: "12px", color: "var(--mv-text-muted)", marginBottom: "4px" }}>
+                  Option {slot + 1}: <strong>{pollOptions[slot]?.title}</strong> ({pollOptions[slot]?.mediaType})
+                </div>
+                <input
+                  type="text"
+                  className="mv-input"
+                  style={{ width: "100%", height: "36px" }}
+                  placeholder={`Search global catalog to replace Option ${slot + 1}...`}
+                  value={pollSlotSearch[slot]}
+                  onChange={(e) => {
+                    const q = e.target.value;
+                    setPollSlotSearch((prev) => {
+                      const next = [...prev];
+                      next[slot] = q;
+                      return next;
+                    });
+                    if (q.trim().length >= 2) {
+                      void mediaApi.searchMedia(q.trim(), "All").then((res) => {
+                        setPollSlotResults((prev) => {
+                          const next = [...prev];
+                          next[slot] = res.slice(0, 5);
+                          return next;
+                        });
+                      });
+                    } else {
+                      setPollSlotResults((prev) => {
+                        const next = [...prev];
+                        next[slot] = [];
+                        return next;
+                      });
+                    }
+                  }}
+                />
+                {pollSlotResults[slot]?.length > 0 && (
+                  <ul className="suggestions-list">
+                    {pollSlotResults[slot].map((m) => (
+                      <li
+                        key={m.mediaKey}
+                        onClick={() => {
+                          setPollOptions((prev) => {
+                            const next = [...prev];
+                            next[slot] = {
+                              mediaKey: m.mediaKey,
+                              title: m.title,
+                              mediaType: m.mediaType,
+                              posterUrl: m.posterUrl,
+                            };
+                            return next;
+                          });
+                          setPollSlotSearch((prev) => {
+                            const next = [...prev];
+                            next[slot] = "";
+                            return next;
+                          });
+                          setPollSlotResults((prev) => {
+                            const next = [...prev];
+                            next[slot] = [];
+                            return next;
+                          });
+                        }}
+                      >
+                        <img
+                          src={m.posterUrl || makePosterFallbackSvg(m.title, m.mediaType)}
+                          alt={m.title}
+                        />
+                        <span>
+                          {m.title} <small style={{ opacity: 0.7 }}>({m.mediaType})</small>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             ))}
             <button type="submit" className="btn-primary">
               Launch 3-Option Poll

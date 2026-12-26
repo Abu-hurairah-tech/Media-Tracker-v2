@@ -14,11 +14,13 @@ import { makeAvatarSvg } from "../services/sandboxSeed";
 import type {
   CustomList,
   DiaryReview,
+  FriendMediaActivity,
   LibraryEntry,
   MediaItem,
   MediaStatus,
   UserProfile,
 } from "../types/models";
+import { toLightweightMediaRef } from "../types/models";
 
 export function MediaDetailPage() {
   const { mediaType: rawType, externalId } = useParams();
@@ -31,6 +33,7 @@ export function MediaDetailPage() {
   const [item, setItem] = useState<MediaItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [userEntry, setUserEntry] = useState<LibraryEntry | null>(null);
+  const [friendsActivity, setFriendsActivity] = useState<FriendMediaActivity[]>([]);
   const [reviews, setReviews] = useState<DiaryReview[]>([]);
   const [profilesById, setProfilesById] = useState<Record<string, UserProfile>>({});
   const [friendIds, setFriendIds] = useState<Set<string>>(new Set());
@@ -57,17 +60,25 @@ export function MediaDetailPage() {
     setShowTrailer(false);
 
     async function load() {
-      const detail = await mediaApi.getMediaDetails(mediaType, decodedId);
+      let titleHint: string | undefined;
+      if (decodedId.startsWith("legacy-")) {
+        const cachedRef = await backend.getCachedMedia(`${mediaType}:${decodedId}`);
+        titleHint = cachedRef?.title;
+      }
+
+      const detail = await mediaApi.getMediaDetails(mediaType, decodedId, titleHint);
       if (!active) return;
       setItem(detail);
 
       if (detail) {
-        const [revs, allProfiles] = await Promise.all([
+        const [revs, allProfiles, fActivity] = await Promise.all([
           backend.getReviewsForMedia(detail.mediaKey),
           backend.listAllProfiles(),
+          backend.getFriendsActivityForMedia(detail.mediaKey, user?.id || null),
         ]);
         if (!active) return;
         setReviews(revs);
+        setFriendsActivity(fActivity);
         const profMap: Record<string, UserProfile> = {};
         allProfiles.forEach((p) => {
           profMap[p.id] = p;
@@ -139,13 +150,13 @@ export function MediaDetailPage() {
 
   const handleStatusUpdate = async (status: MediaStatus) => {
     if (!requireUser() || !user) return;
-    await backend.upsertMediaCache([item]);
     const saved = await backend.upsertLibraryEntry(user.id, {
       mediaKey: item.mediaKey,
       title: item.title,
       mediaType: item.mediaType,
       status,
       imgUrl: item.posterUrl,
+      releaseYear: item.releaseYear,
       genres: item.genres,
     });
     setUserEntry(saved);
@@ -154,7 +165,6 @@ export function MediaDetailPage() {
 
   const handleToggleLike = async () => {
     if (!requireUser() || !user) return;
-    await backend.upsertMediaCache([item]);
     const nextLiked = !(userEntry?.liked ?? false);
     const saved = await backend.upsertLibraryEntry(user.id, {
       mediaKey: item.mediaKey,
@@ -163,6 +173,7 @@ export function MediaDetailPage() {
       status: userEntry?.status || "Completed",
       liked: nextLiked,
       imgUrl: item.posterUrl,
+      releaseYear: item.releaseYear,
       genres: item.genres,
     });
     setUserEntry(saved);
@@ -171,7 +182,6 @@ export function MediaDetailPage() {
 
   const handleRate = async (rating: number) => {
     if (!requireUser() || !user) return;
-    await backend.upsertMediaCache([item]);
     const saved = await backend.upsertLibraryEntry(user.id, {
       mediaKey: item.mediaKey,
       title: item.title,
@@ -179,6 +189,7 @@ export function MediaDetailPage() {
       status: userEntry?.status || "Completed",
       rating: rating === 0 ? null : rating,
       imgUrl: item.posterUrl,
+      releaseYear: item.releaseYear,
       genres: item.genres,
     });
     setUserEntry(saved);
@@ -188,12 +199,12 @@ export function MediaDetailPage() {
   const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!requireUser() || !user) return;
-    await backend.upsertMediaCache([item]);
     const created = await backend.addDiaryReview(user.id, {
       mediaKey: item.mediaKey,
       mediaTitle: item.title,
       mediaType: item.mediaType,
       posterUrl: item.posterUrl,
+      releaseYear: item.releaseYear,
       rating: reviewRating > 0 ? reviewRating : null,
       reviewText: reviewText.trim(),
       hasSpoilers: reviewSpoilers,
@@ -211,7 +222,7 @@ export function MediaDetailPage() {
 
   const handleAddToList = async (listId: string) => {
     if (!user) return;
-    await backend.addItemToList(listId, item, user.id);
+    await backend.addItemToList(listId, toLightweightMediaRef(item), user.id);
     setListModalOpen(false);
     showToast("Added to playlist!");
   };
@@ -225,7 +236,7 @@ export function MediaDetailPage() {
     await backend.sendRecommendation({
       senderId: user.id,
       recipientIds: suggestRecipients,
-      media: item,
+      media: toLightweightMediaRef(item),
       note: suggestNote,
     });
     setSuggestModalOpen(false);
@@ -374,6 +385,11 @@ export function MediaDetailPage() {
                   value={userEntry?.rating || 0}
                   onChange={(r) => void handleRate(r)}
                 />
+                {userEntry && (
+                  <span style={{ fontSize: "12px", color: "var(--mv-text-muted)", marginLeft: "auto" }}>
+                    In your Vault • {userEntry.status} (Added {userEntry.dateAdded})
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -424,6 +440,58 @@ export function MediaDetailPage() {
             ))}
           </HorizontalCarousel>
         </div>
+      )}
+
+      {/* Friends' Status & Ratings Overlay on This Title */}
+      {friendsActivity.length > 0 && (
+        <section className="panel-card">
+          <div className="shelf-header" style={{ marginBottom: "14px" }}>
+            <h2 className="shelf-title">
+              Friends on {item.title} ({friendsActivity.length})
+            </h2>
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "12px" }}>
+            {friendsActivity.map((fa) => (
+              <Link
+                key={fa.user.id}
+                to={`/u/${fa.user.username}`}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "10px",
+                  padding: "10px 14px",
+                  borderRadius: "10px",
+                  background: "var(--mv-surface-elevated)",
+                  border: "1px solid var(--mv-border)",
+                  minWidth: "210px",
+                }}
+              >
+                <img
+                  src={
+                    fa.user.avatarUrl ||
+                    makeAvatarSvg(fa.user.username.slice(0, 2).toUpperCase(), "#3498db")
+                  }
+                  alt={fa.user.username}
+                  style={{ width: "36px", height: "36px", borderRadius: "50%", objectFit: "cover" }}
+                />
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 700, fontSize: "13px" }}>
+                    @{fa.user.username}{" "}
+                    {fa.liked && <i className="fa-solid fa-heart" style={{ color: "var(--mv-accent)", marginLeft: "4px" }} />}
+                  </div>
+                  <div style={{ fontSize: "12px", color: "var(--mv-text-muted)", display: "flex", alignItems: "center", gap: "6px" }}>
+                    <span>{fa.status}</span>
+                    {fa.rating !== null && (
+                      <span style={{ color: "#f1c40f", fontWeight: 700 }}>
+                        ★ {fa.rating.toFixed(1)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </section>
       )}
 
       {/* Friends' Activity & Reviews on This Title */}
