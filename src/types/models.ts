@@ -10,6 +10,15 @@ export interface CastMember {
   photoUrl: string;
 }
 
+export interface LightweightMediaRef {
+  mediaKey: string;
+  externalId: string;
+  mediaType: MediaType;
+  title: string;
+  posterUrl: string;
+  releaseYear: string;
+}
+
 export interface MediaItem {
   mediaKey: string;
   externalId: string;
@@ -26,6 +35,39 @@ export interface MediaItem {
   platforms: string[];
   castCrew: CastMember[];
   similarKeys: string[];
+  similarItems?: MediaItem[];
+}
+
+export function splitMediaKey(mediaKey: string): {
+  mediaType: MediaType;
+  externalId: string;
+} {
+  const sep = mediaKey.indexOf(":");
+  if (sep === -1) {
+    return { mediaType: "Movie", externalId: mediaKey };
+  }
+  const rawType = mediaKey.slice(0, sep);
+  const externalId = mediaKey.slice(sep + 1);
+  const mediaType: MediaType =
+    rawType === "TV-Show" || rawType === "Anime" || rawType === "Game"
+      ? rawType
+      : "Movie";
+  return { mediaType, externalId };
+}
+
+export function toLightweightMediaRef(
+  item: Pick<MediaItem, "mediaKey" | "mediaType" | "title"> &
+    Partial<Pick<MediaItem, "externalId" | "posterUrl" | "releaseYear">>,
+): LightweightMediaRef {
+  const parsed = splitMediaKey(item.mediaKey);
+  return {
+    mediaKey: item.mediaKey,
+    externalId: item.externalId || parsed.externalId,
+    mediaType: item.mediaType || parsed.mediaType,
+    title: item.title,
+    posterUrl: item.posterUrl || "",
+    releaseYear: item.releaseYear || "",
+  };
 }
 
 export interface PersonCredit {
@@ -82,7 +124,17 @@ export interface LibraryEntry {
   dateAdded: string; // DD/MM/YYYY preserved
   statusDate: string; // DD/MM/YYYY preserved
   imgUrl: string;
+  releaseYear?: string;
   genres: string[];
+  updatedAt: string;
+}
+
+export interface FriendMediaActivity {
+  user: UserProfile;
+  status: MediaStatus;
+  liked: boolean;
+  rating: number | null;
+  statusDate: string;
   updatedAt: string;
 }
 

@@ -63,23 +63,14 @@ as $$
   );
 $$;
 
--- 3. MEDIA CACHE
+-- 3. LIGHTWEIGHT MEDIA CACHE (ONLY referenced user interactions; never duplicates the global catalog)
 create table if not exists public.media_cache (
   media_key text primary key,
   external_id text not null,
   media_type text not null check (media_type in ('Movie', 'TV-Show', 'Anime', 'Game')),
   title text not null,
-  overview text not null default '',
   poster_url text not null default '',
-  backdrop_url text not null default '',
   release_year text not null default '',
-  runtime_or_meta text not null default '',
-  community_score numeric(4, 2) not null default 0,
-  youtube_trailer_key text not null default '',
-  genres jsonb not null default '[]'::jsonb,
-  platforms jsonb not null default '[]'::jsonb,
-  cast_crew jsonb not null default '[]'::jsonb,
-  similar_keys jsonb not null default '[]'::jsonb,
   updated_at timestamptz not null default now()
 );
 
@@ -96,11 +87,13 @@ create table if not exists public.user_library (
   date_added text not null,
   status_date text not null,
   img_url text not null default '',
+  release_year text not null default '',
   genres jsonb not null default '[]'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique (user_id, media_key)
 );
+create index if not exists idx_user_library_media_key on public.user_library (media_key);
 
 -- 5. DIARY & REVIEWS
 create table if not exists public.diary_reviews (
@@ -117,6 +110,7 @@ create table if not exists public.diary_reviews (
   logged_date text not null,
   created_at timestamptz not null default now()
 );
+create index if not exists idx_diary_reviews_media_key on public.diary_reviews (media_key);
 
 -- 6. CUSTOM & COLLABORATIVE LISTS
 create table if not exists public.custom_lists (
