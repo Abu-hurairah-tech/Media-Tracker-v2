@@ -3,6 +3,7 @@
    ========================================= */
 
 :root {
+  color-scheme: dark;
   --mv-font-sans: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
   --mv-font-script: "Pacifico", cursive;
 
@@ -48,6 +49,7 @@
 }
 
 body.light-mode {
+  color-scheme: light;
   --mv-bg: #f5f6fa;
   --mv-surface: #ffffff;
   --mv-surface-elevated: #f1f2f6;

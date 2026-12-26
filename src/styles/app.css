@@ -1009,9 +1009,40 @@ body.light-mode ::-webkit-calendar-picker-indicator {
   display: flex;
   gap: 16px;
   overflow-x: auto;
-  padding-bottom: 10px;
+  padding-bottom: 12px;
   scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
   scroll-behavior: smooth;
+}
+
+.horizontal-scroll::-webkit-scrollbar {
+  height: 8px;
+}
+
+.horizontal-scroll::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 999px;
+}
+
+.horizontal-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+}
+
+.horizontal-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--mv-accent);
+}
+
+body.light-mode .horizontal-scroll {
+  scrollbar-color: rgba(0, 0, 0, 0.22) transparent;
+}
+
+body.light-mode .horizontal-scroll::-webkit-scrollbar-track {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+body.light-mode .horizontal-scroll::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.22);
 }
 
 .horizontal-scroll > .media-card {
@@ -1583,7 +1614,38 @@ body.light-mode .carousel-edge-btn {
 /* =========================================
    RESPONSIVENESS (PRESERVING V1 BREAKPOINTS)
    ========================================= */
-@media (max-width: 850px) {
+@media (max-width: 960px) {
+  .navbar {
+    padding: 12px 18px;
+    gap: 10px;
+  }
+
+  .nav-logo h2 {
+    font-size: 20px;
+  }
+
+  .nav-links {
+    gap: 12px;
+    flex-wrap: nowrap;
+  }
+
+  .nav-links a,
+  .nav-link-btn {
+    font-size: 0.85rem;
+    white-space: nowrap;
+  }
+
+  .nav-actions {
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
+
+  .search-wrapper.active .search-input {
+    width: 150px;
+  }
+}
+
+@media (max-width: 680px) {
   .navbar {
     flex-direction: column;
     padding: 14px 18px;
@@ -1591,6 +1653,7 @@ body.light-mode .carousel-edge-btn {
   }
 
   .nav-links {
+    flex-wrap: wrap;
     justify-content: center;
     width: 100%;
     gap: 14px;

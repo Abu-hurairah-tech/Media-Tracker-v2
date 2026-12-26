@@ -348,7 +348,12 @@ function interleaveArrays<T>(arrays: T[][], limit: number): T[] {
 function normalizeGenre(raw: string): string {
   const g = raw.trim();
   const low = g.toLowerCase();
-  if (low.includes("science fiction") || low === "sci-fi" || low.includes("sci-fi & fantasy")) {
+  const norm = low.replace(/[-_]+/g, " ");
+  if (
+    norm.includes("science fiction") ||
+    norm === "sci fi" ||
+    norm.includes("sci fi & fantasy")
+  ) {
     return "Sci-Fi";
   }
   if (low.includes("role-playing") || low === "rpg") return "RPG";

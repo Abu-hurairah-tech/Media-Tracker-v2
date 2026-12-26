@@ -200,7 +200,7 @@ export function MediaCard({
       <div className="card-content">
         <h3 onClick={openDetails} title={title}>
           {title}
-          {releaseYear ? (
+          {releaseYear && !title.trim().endsWith(`(${releaseYear})`) ? (
             <span style={{ color: "var(--mv-text-muted)", fontWeight: 400, fontSize: "12px" }}>
               {" "}
               ({releaseYear})
