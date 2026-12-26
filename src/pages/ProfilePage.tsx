@@ -1,14 +1,16 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { MediaCard } from "../components/MediaCard";
 import { Modal } from "../components/ui/Modal";
 import { SkeletonGrid } from "../components/ui/SkeletonCard";
 import { StarRating } from "../components/ui/StarRating";
+import { useTheme } from "../components/ui/ThemeContext";
 import { useToast } from "../components/ui/ToastContext";
 import { useAuth } from "../context/AuthContext";
 import { makePosterFallbackSvg } from "../data/curatedCatalog";
 import { StatsDashboard } from "../features/analytics/StatsDashboard";
-import { backend } from "../services/backend";
+import { exportLibraryBackupJson } from "../features/migration/migrationEngine";
+import { backend, subscribeRealtime } from "../services/backend";
 import { mediaApi } from "../services/mediaApi";
 import { makeAvatarSvg } from "../services/sandboxSeed";
 import type {
@@ -43,6 +45,7 @@ interface ProfilePageProps {
 export function ProfilePage({ onOpenSettings, tasteMatchSlot }: ProfilePageProps) {
   const { username } = useParams();
   const { user, refreshUser } = useAuth();
+  const { theme } = useTheme();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
@@ -60,47 +63,44 @@ export function ProfilePage({ onOpenSettings, tasteMatchSlot }: ProfilePageProps
   const [deleteTarget, setDeleteTarget] = useState<LibraryEntry | null>(null);
   const [favPickerOpen, setFavPickerOpen] = useState(false);
   const [favDraft, setFavDraft] = useState<FavoriteSlot[]>([]);
+  const [favSearch, setFavSearch] = useState("");
   const [revealedSpoilers, setRevealedSpoilers] = useState<Record<string, boolean>>({});
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-
-    async function load() {
-      let prof: UserProfile | null = null;
-      if (username) {
-        prof = await backend.getProfileByUsername(username);
-      } else {
-        prof = user;
-      }
-
-      if (!active) return;
-      setTarget(prof);
-
-      if (prof) {
-        const [lib, revs, allLists, fships, myLib] = await Promise.all([
-          backend.getUserLibrary(prof.id),
-          backend.getReviewsForUser(prof.id),
-          backend.getLists(),
-          user ? backend.getFriendshipsForUser(user.id) : Promise.resolve([]),
-          user ? backend.getUserLibrary(user.id) : Promise.resolve([]),
-        ]);
-        if (!active) return;
-        setLibrary(lib);
-        setReviews(revs);
-        setLists(allLists.filter((l) => l.ownerId === prof.id && (l.isPublic || prof.id === user?.id)));
-        setFriendships(fships);
-        setViewerLibrary(myLib);
-        setFavDraft(prof.favoriteFour || []);
-      }
-      setLoading(false);
+  const loadProfileData = useCallback(async (showLoader = false) => {
+    if (showLoader) setLoading(true);
+    let prof: UserProfile | null = null;
+    if (username) {
+      prof = await backend.getProfileByUsername(username);
+    } else {
+      prof = user;
     }
 
-    void load();
-    return () => {
-      active = false;
-    };
+    setTarget(prof);
+
+    if (prof) {
+      const [lib, revs, allLists, fships, myLib] = await Promise.all([
+        backend.getUserLibrary(prof.id),
+        backend.getReviewsForUser(prof.id),
+        backend.getLists(),
+        user ? backend.getFriendshipsForUser(user.id) : Promise.resolve([]),
+        user ? backend.getUserLibrary(user.id) : Promise.resolve([]),
+      ]);
+      setLibrary(lib);
+      setReviews(revs);
+      setLists(allLists.filter((l) => l.ownerId === prof.id && (l.isPublic || prof.id === user?.id)));
+      setFriendships(fships);
+      setViewerLibrary(myLib);
+      setFavDraft(prof.favoriteFour || []);
+    }
+    setLoading(false);
   }, [username, user]);
+
+  useEffect(() => {
+    void loadProfileData(true);
+    return subscribeRealtime(() => {
+      void loadProfileData(false);
+    });
+  }, [loadProfileData]);
 
   const isOwn = Boolean(user && target && user.id === target.id);
   const friendRelation = useMemo(() => {
@@ -231,9 +231,60 @@ export function ProfilePage({ onOpenSettings, tasteMatchSlot }: ProfilePageProps
     showToast(`Friend request sent to @${target.username}!`);
   };
 
+  const handleExportBackup = () => {
+    const json = exportLibraryBackupJson(library, theme);
+    const blob = new Blob([json], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "media-backup.json";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    showToast(`Exported ${library.length} titles to media-backup.json!`);
+  };
+
+  const handleDeleteReview = async (reviewId: string) => {
+    if (!user || !isOwn) return;
+    await backend.deleteDiaryReview(user.id, reviewId);
+    setReviews((prev) => prev.filter((r) => r.id !== reviewId));
+    showToast("Review deleted.");
+  };
+
   const likedEntries = library.filter((i) => i.liked);
   const completedEntries = library.filter((i) => i.status === "Completed");
   const watchlistEntries = library.filter((i) => i.status === "Plan to Watch");
+
+  const favoriteCandidates = useMemo(() => {
+    const byKey = new Map<string, FavoriteSlot>();
+    library.forEach((e) => {
+      byKey.set(e.mediaKey, {
+        mediaKey: e.mediaKey,
+        mediaType: e.mediaType,
+        title: e.title,
+        posterUrl: e.imgUrl,
+      });
+    });
+    mediaApi.getAllKnownMedia().forEach((m) => {
+      if (!byKey.has(m.mediaKey)) {
+        byKey.set(m.mediaKey, {
+          mediaKey: m.mediaKey,
+          mediaType: m.mediaType,
+          title: m.title,
+          posterUrl: m.posterUrl,
+        });
+      }
+    });
+    const all = Array.from(byKey.values());
+    const q = favSearch.trim().toLowerCase();
+    if (!q) return all;
+    return all.filter(
+      (item) =>
+        item.title.toLowerCase().includes(q) ||
+        item.mediaType.toLowerCase().includes(q),
+    );
+  }, [library, favSearch, favPickerOpen]);
 
   return (
     <main className="container">
@@ -269,9 +320,18 @@ export function ProfilePage({ onOpenSettings, tasteMatchSlot }: ProfilePageProps
         </div>
         <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
           {isOwn ? (
-            <button type="button" className="btn-secondary" onClick={onOpenSettings}>
-              <i className="fa-solid fa-user-pen" /> Edit Profile
-            </button>
+            <>
+              <button
+                type="button"
+                className="export-backup-btn"
+                onClick={handleExportBackup}
+              >
+                <i className="fa-solid fa-download" /> Export Backup
+              </button>
+              <button type="button" className="btn-secondary" onClick={onOpenSettings}>
+                <i className="fa-solid fa-user-pen" /> Edit Profile
+              </button>
+            </>
           ) : friendRelation?.status === "accepted" ? (
             <span className="badge badge-green" style={{ padding: "8px 14px" }}>
               <i className="fa-solid fa-check" /> Friends
@@ -468,33 +528,57 @@ export function ProfilePage({ onOpenSettings, tasteMatchSlot }: ProfilePageProps
             </section>
           )}
 
-          {(activeTab === "liked" || activeTab === "watched" || activeTab === "watchlist") && (
-            <div className="gallery">
-              {(activeTab === "liked"
+          {(activeTab === "liked" || activeTab === "watched" || activeTab === "watchlist") && (() => {
+            const tabEntries =
+              activeTab === "liked"
                 ? likedEntries
                 : activeTab === "watched"
                   ? completedEntries
-                  : watchlistEntries
-              ).map((entry) => {
-                const extId = entry.mediaKey.split(":")[1] || entry.mediaKey;
-                return (
-                  <MediaCard
-                    key={entry.id}
-                    mediaType={entry.mediaType}
-                    externalId={extId}
-                    title={entry.title}
-                    posterUrl={entry.imgUrl}
-                    status={entry.status}
-                    liked={entry.liked}
-                    rating={entry.rating}
-                    dateAdded={entry.dateAdded}
-                    statusDate={entry.statusDate}
-                    genres={entry.genres}
-                  />
-                );
-              })}
-            </div>
-          )}
+                  : watchlistEntries;
+            if (tabEntries.length === 0) {
+              return (
+                <div className="panel-card" style={{ textAlign: "center" }}>
+                  <p style={{ color: "var(--mv-text-muted)" }}>
+                    {activeTab === "liked"
+                      ? "No liked titles yet. Tap the heart on any title to pin it here."
+                      : activeTab === "watched"
+                        ? "No completed titles yet."
+                        : "Your watchlist is empty."}
+                  </p>
+                </div>
+              );
+            }
+            return (
+              <div className="gallery">
+                {tabEntries.map((entry) => {
+                  const extId = entry.mediaKey.split(":")[1] || entry.mediaKey;
+                  return (
+                    <MediaCard
+                      key={entry.id}
+                      mediaType={entry.mediaType}
+                      externalId={extId}
+                      title={entry.title}
+                      posterUrl={entry.imgUrl}
+                      status={entry.status}
+                      liked={entry.liked}
+                      rating={entry.rating}
+                      dateAdded={entry.dateAdded}
+                      statusDate={entry.statusDate}
+                      genres={entry.genres}
+                      editable={isOwn}
+                      onToggleLike={isOwn ? () => void handleToggleLike(entry) : undefined}
+                      onEditSave={(updates) => void handleEditSave(entry, updates)}
+                      onDeleteRequest={() => setDeleteTarget(entry)}
+                      onFilterClick={(val) => {
+                        setActiveTab("vault");
+                        setVaultFilter(val);
+                      }}
+                    />
+                  );
+                })}
+              </div>
+            );
+          })()}
 
           {activeTab === "diary" && (
             <div style={{ display: "grid", gap: "14px" }}>
@@ -522,7 +606,20 @@ export function ProfilePage({ onOpenSettings, tasteMatchSlot }: ProfilePageProps
                           >
                             {rev.mediaTitle}
                           </Link>
-                          {rev.rating !== null && <StarRating value={rev.rating} readOnly size={15} />}
+                          <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+                            {rev.rating !== null && <StarRating value={rev.rating} readOnly size={15} />}
+                            {isOwn && (
+                              <button
+                                type="button"
+                                className="btn-ghost"
+                                style={{ padding: "4px 8px", fontSize: "12px", color: "var(--mv-accent)" }}
+                                title="Delete review"
+                                onClick={() => void handleDeleteReview(rev.id)}
+                              >
+                                <i className="fa-solid fa-trash" /> Delete
+                              </button>
+                            )}
+                          </div>
                         </div>
                         <div style={{ fontSize: "12px", color: "var(--mv-text-muted)", margin: "4px 0 8px" }}>
                           Logged {rev.loggedDate} • {rev.mediaType}
@@ -598,15 +695,26 @@ export function ProfilePage({ onOpenSettings, tasteMatchSlot }: ProfilePageProps
       {/* Favorite 4 Picker Modal */}
       <Modal
         open={favPickerOpen}
-        onClose={() => setFavPickerOpen(false)}
+        onClose={() => {
+          setFavPickerOpen(false);
+          setFavSearch("");
+        }}
         title="Choose Your Favorite 4 Showcase"
         size="lg"
       >
-        <p style={{ fontSize: "13px", color: "var(--mv-text-muted)", marginBottom: "12px" }}>
+        <p style={{ fontSize: "13px", color: "var(--mv-text-muted)", marginBottom: "10px" }}>
           Select up to 4 titles ({favDraft.length}/4 selected) from your vault or catalog:
         </p>
+        <input
+          type="text"
+          className="mv-input"
+          style={{ width: "100%", marginBottom: "12px", height: "38px" }}
+          placeholder="Search your vault or catalog titles..."
+          value={favSearch}
+          onChange={(e) => setFavSearch(e.target.value)}
+        />
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: "10px", maxHeight: "340px", overflowY: "auto", marginBottom: "16px" }}>
-          {mediaApi.getAllKnownMedia().map((m) => {
+          {favoriteCandidates.map((m) => {
             const active = favDraft.some((f) => f.mediaKey === m.mediaKey);
             return (
               <button
@@ -640,7 +748,14 @@ export function ProfilePage({ onOpenSettings, tasteMatchSlot }: ProfilePageProps
           })}
         </div>
         <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
-          <button type="button" className="btn-secondary" onClick={() => setFavPickerOpen(false)}>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => {
+              setFavPickerOpen(false);
+              setFavSearch("");
+            }}
+          >
             Cancel
           </button>
           <button type="button" className="btn-primary" onClick={() => void handleSaveFavFour()}>

@@ -169,7 +169,24 @@ export function ActivityFeed() {
                     </Link>
                   )}
 
-                  <p style={{ marginTop: "6px", fontSize: "14px", lineHeight: 1.5 }}>{ev.summary}</p>
+                  {ev.hasSpoilers && !revealedSpoilers[`event-${ev.id}`] ? (
+                    <div
+                      className="spoiler-box blurred"
+                      style={{ marginTop: "6px" }}
+                      onClick={() =>
+                        setRevealedSpoilers((prev) => ({ ...prev, [`event-${ev.id}`]: true }))
+                      }
+                    >
+                      <div className="spoiler-label">
+                        <i className="fa-solid fa-eye-slash" /> Contains Spoilers — Click to reveal
+                      </div>
+                      <p className="spoiler-text" style={{ fontSize: "14px", lineHeight: 1.5 }}>
+                        {ev.summary}
+                      </p>
+                    </div>
+                  ) : (
+                    <p style={{ marginTop: "6px", fontSize: "14px", lineHeight: 1.5 }}>{ev.summary}</p>
+                  )}
 
                   {/* Emoji Reactions Bar */}
                   <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "12px" }}>

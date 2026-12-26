@@ -126,6 +126,30 @@ export function parseBackupJson(jsonText: string): BackupParseResult {
   throw new Error("Unsupported backup file structure.");
 }
 
+export function exportLibraryBackupJson(
+  entries: LibraryEntry[],
+  theme: "dark" | "light" = "dark",
+): string {
+  const payload = {
+    backupVersion: "2.0",
+    exportedAt: new Date().toISOString(),
+    origin: typeof window !== "undefined" ? window.location.origin : "",
+    itemCount: entries.length,
+    mediaVaultTheme: theme,
+    mediaVault: entries.map((e) => ({
+      id: e.id,
+      title: e.title,
+      type: e.mediaType,
+      status: e.status,
+      dateAdded: e.dateAdded,
+      statusDate: e.statusDate,
+      imgUrl: e.imgUrl,
+      rating: e.rating,
+    })),
+  };
+  return JSON.stringify(payload, null, 2);
+}
+
 function isValidLegacyItem(val: unknown): val is LegacyMediaItem {
   if (!val || typeof val !== "object") return false;
   const rec = val as Record<string, unknown>;

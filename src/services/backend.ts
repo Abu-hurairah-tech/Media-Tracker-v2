@@ -489,6 +489,16 @@ export const backend = {
 
   async getProfileByUsername(username: string): Promise<UserProfile | null> {
     const clean = sanitizeUsername(username);
+    if (!clean) return null;
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("*")
+        .ilike("username", clean)
+        .maybeSingle();
+      if (error || !data) return null;
+      return mapDbProfile(data);
+    }
     const all = await this.listAllProfiles();
     return all.find((u) => u.username.toLowerCase() === clean) || null;
   },
@@ -575,6 +585,22 @@ export const backend = {
     const now = new Date().toISOString();
 
     if (isSupabaseConfigured && supabase) {
+      const externalId = payload.mediaKey.includes(":")
+        ? payload.mediaKey.split(":").slice(1).join(":")
+        : payload.mediaKey;
+      await supabase.from("media_cache").upsert(
+        {
+          media_key: payload.mediaKey,
+          external_id: externalId,
+          media_type: payload.mediaType,
+          title: payload.title,
+          poster_url: payload.imgUrl ?? "",
+          backdrop_url: payload.imgUrl ?? "",
+          genres: payload.genres ?? [],
+        },
+        { onConflict: "media_key", ignoreDuplicates: true },
+      );
+
       const { data: existing } = await supabase
         .from("user_library")
         .select("*")
@@ -721,6 +747,9 @@ export const backend = {
       if (e.userId === userId) existingIdxByKey.set(e.mediaKey, idx);
     });
 
+    const newEntries: LibraryEntry[] = [];
+    const newEntryIdxByKey = new Map<string, number>();
+
     rows.forEach((r) => {
       db.mediaCache[r.media.mediaKey] = r.media;
       const entry: LibraryEntry = {
@@ -740,12 +769,29 @@ export const backend = {
       };
       const existingIdx = existingIdxByKey.get(r.media.mediaKey);
       if (existingIdx !== undefined) {
-        db.library[existingIdx] = { ...db.library[existingIdx], ...entry, id: db.library[existingIdx].id };
+        db.library[existingIdx] = {
+          ...db.library[existingIdx],
+          ...entry,
+          id: db.library[existingIdx].id,
+        };
       } else {
-        db.library.unshift(entry);
-        existingIdxByKey.set(r.media.mediaKey, 0);
+        const pendingIdx = newEntryIdxByKey.get(r.media.mediaKey);
+        if (pendingIdx !== undefined) {
+          newEntries[pendingIdx] = {
+            ...newEntries[pendingIdx],
+            ...entry,
+            id: newEntries[pendingIdx].id,
+          };
+        } else {
+          newEntryIdxByKey.set(r.media.mediaKey, newEntries.length);
+          newEntries.push(entry);
+        }
       }
     });
+
+    if (newEntries.length > 0) {
+      db.library = [...newEntries, ...db.library];
+    }
 
     db.activityEvents.unshift({
       id: newId("act"),
@@ -912,6 +958,22 @@ export const backend = {
     return review;
   },
 
+  async deleteDiaryReview(userId: string, reviewId: string): Promise<void> {
+    if (isSupabaseConfigured && supabase) {
+      await supabase
+        .from("diary_reviews")
+        .delete()
+        .eq("id", reviewId)
+        .eq("user_id", userId);
+      return;
+    }
+    const db = loadSandboxDb();
+    db.reviews = db.reviews.filter(
+      (r) => !(r.id === reviewId && r.userId === userId),
+    );
+    saveSandboxDb(db);
+  },
+
   // =========================================================================
   // LISTS & COLLABORATIVE PLAYLISTS
   // =========================================================================
@@ -973,6 +1035,7 @@ export const backend = {
       isPublic: boolean;
       isCollaborative: boolean;
       collaboratorIds?: string[];
+      clonedFromId?: string;
     },
   ): Promise<CustomList> {
     const now = new Date().toISOString();
@@ -985,6 +1048,7 @@ export const backend = {
           description: payload.description,
           is_public: payload.isPublic,
           is_collaborative: payload.isCollaborative,
+          cloned_from_id: payload.clonedFromId ?? null,
         })
         .select("*")
         .single();
@@ -997,6 +1061,16 @@ export const backend = {
             user_id: uid,
           })),
         );
+        await supabase.from("notifications").insert(
+          payload.collaboratorIds.map((uid) => ({
+            user_id: uid,
+            actor_id: ownerId,
+            notif_type: "list_invite",
+            title: `Invited to collaborative playlist "${data.title}"`,
+            body: "Add titles and upvote picks together.",
+            link: `/lists/${data.id}`,
+          })),
+        );
       }
       return {
         id: data.id,
@@ -1006,6 +1080,7 @@ export const backend = {
         isPublic: data.is_public,
         isCollaborative: data.is_collaborative,
         collaboratorIds: payload.collaboratorIds || [],
+        clonedFromId: data.cloned_from_id ?? undefined,
         createdAt: data.created_at,
       };
     }
@@ -1019,6 +1094,7 @@ export const backend = {
       isPublic: payload.isPublic,
       isCollaborative: payload.isCollaborative,
       collaboratorIds: payload.collaboratorIds || [],
+      clonedFromId: payload.clonedFromId,
       createdAt: now,
     };
     db.lists.unshift(list);
@@ -1120,6 +1196,23 @@ export const backend = {
     saveSandboxDb(db);
   },
 
+  async deleteList(userId: string, listId: string): Promise<void> {
+    if (isSupabaseConfigured && supabase) {
+      await supabase
+        .from("custom_lists")
+        .delete()
+        .eq("id", listId)
+        .eq("owner_id", userId);
+      return;
+    }
+    const db = loadSandboxDb();
+    const owned = db.lists.some((l) => l.id === listId && l.ownerId === userId);
+    if (!owned) return;
+    db.lists = db.lists.filter((l) => !(l.id === listId && l.ownerId === userId));
+    db.listItems = db.listItems.filter((i) => i.listId !== listId);
+    saveSandboxDb(db);
+  },
+
   async cloneList(sourceListId: string, newOwnerId: string): Promise<CustomList> {
     const lists = await this.getLists();
     const source = lists.find((l) => l.id === sourceListId);
@@ -1130,6 +1223,7 @@ export const backend = {
       description: source.description,
       isPublic: true,
       isCollaborative: false,
+      clonedFromId: source.id,
     });
     for (const item of items) {
       const cached = await this.getCachedMedia(item.mediaKey);
@@ -1167,6 +1261,36 @@ export const backend = {
     if (requesterId === addresseeId) return;
     const now = new Date().toISOString();
     if (isSupabaseConfigured && supabase) {
+      const { data: existing } = await supabase
+        .from("friendships")
+        .select("*")
+        .or(
+          `and(requester_id.eq.${requesterId},addressee_id.eq.${addresseeId}),and(requester_id.eq.${addresseeId},addressee_id.eq.${requesterId})`,
+        )
+        .maybeSingle();
+
+      if (existing) {
+        if (existing.status === "declined") {
+          await supabase
+            .from("friendships")
+            .update({
+              status: "pending",
+              requester_id: requesterId,
+              addressee_id: addresseeId,
+            })
+            .eq("id", existing.id);
+          await supabase.from("notifications").insert({
+            user_id: addresseeId,
+            actor_id: requesterId,
+            notif_type: "friend_request",
+            title: "New friend request",
+            body: "Accept to compare taste compatibility & share watchlists.",
+            link: "/friends",
+          });
+        }
+        return;
+      }
+
       await supabase.from("friendships").insert({
         requester_id: requesterId,
         addressee_id: addresseeId,
@@ -1371,6 +1495,21 @@ export const backend = {
         await supabase
           .from("activity_reactions")
           .insert({ event_id: eventId, user_id: userId, emoji });
+        const { data: ev } = await supabase
+          .from("activity_events")
+          .select("user_id, media_title")
+          .eq("id", eventId)
+          .maybeSingle();
+        if (ev && ev.user_id !== userId) {
+          await supabase.from("notifications").insert({
+            user_id: ev.user_id,
+            actor_id: userId,
+            notif_type: "reaction",
+            title: `Reacted ${emoji} to your activity`,
+            body: ev.media_title || "",
+            link: "/?tab=friends",
+          });
+        }
       }
       return;
     }
@@ -1419,6 +1558,21 @@ export const backend = {
         has_spoilers: params.hasSpoilers,
       });
       if (error) throw new Error(error.message);
+      const { data: ev } = await supabase
+        .from("activity_events")
+        .select("user_id, media_title")
+        .eq("id", params.eventId)
+        .maybeSingle();
+      if (ev && ev.user_id !== params.userId) {
+        await supabase.from("notifications").insert({
+          user_id: ev.user_id,
+          actor_id: params.userId,
+          notif_type: "comment",
+          title: `Commented on your ${ev.media_title || "activity"} log`,
+          body: params.hasSpoilers ? "Contains spoiler (tap to reveal)" : params.body,
+          link: "/?tab=friends",
+        });
+      }
       return;
     }
 
@@ -1626,6 +1780,19 @@ export const backend = {
         .select("*")
         .single();
       if (error) throw new Error(error.message);
+      const notifyIds = params.participantIds.filter((pid) => pid !== params.creatorId);
+      if (notifyIds.length > 0) {
+        await supabase.from("notifications").insert(
+          notifyIds.map((pid) => ({
+            user_id: pid,
+            actor_id: params.creatorId,
+            notif_type: "watch_poll",
+            title: "New 3-Option Watch Poll",
+            body: params.title.trim() || "Watch Night Poll",
+            link: "/picker",
+          })),
+        );
+      }
       return {
         id: data.id,
         creatorId: data.creator_id,

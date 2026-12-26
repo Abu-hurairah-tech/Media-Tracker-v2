@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { CURATED_CATALOG } from "../data/curatedCatalog";
+import { backend } from "../services/backend";
 import type { LibraryEntry, WatchPoll } from "../types/models";
 import {
   buildRoulettePool,
@@ -132,5 +133,85 @@ describe("Taste Match, Roulette & Watch Poll Logic", () => {
     expect(tally[0].count).toBe(2);
     expect(tally[0].percent).toBe(67);
     expect(tally[2].count).toBe(1);
+  });
+});
+
+describe("Diary Reviews & Custom Lists Backend Operations", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("deleteDiaryReview deletes only the targeted review", async () => {
+    const user = await backend.signUp({
+      email: "reviewer@mediavault.local",
+      password: "password123",
+      username: "rev_tester",
+      displayName: "Rev Tester",
+    });
+
+    const first = await backend.addDiaryReview(user.id, {
+      mediaKey: "Movie:157336",
+      mediaTitle: "Interstellar",
+      mediaType: "Movie",
+      posterUrl: "",
+      rating: 5.0,
+      reviewText: "Masterpiece.",
+      hasSpoilers: false,
+      rewatchCount: 1,
+      loggedDate: "2026-12-01",
+    });
+    const second = await backend.addDiaryReview(user.id, {
+      mediaKey: "Movie:27205",
+      mediaTitle: "Inception",
+      mediaType: "Movie",
+      posterUrl: "",
+      rating: 4.5,
+      reviewText: "Wild ending.",
+      hasSpoilers: true,
+      rewatchCount: 0,
+      loggedDate: "2026-12-02",
+    });
+
+    await backend.deleteDiaryReview(user.id, first.id);
+    const remaining = await backend.getReviewsForUser(user.id);
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0].id).toBe(second.id);
+  });
+
+  it("cloneList copies items with clonedFromId and deleteList removes the list and its items", async () => {
+    const owner = await backend.signUp({
+      email: "listowner@mediavault.local",
+      password: "password123",
+      username: "list_owner",
+      displayName: "List Owner",
+    });
+    const cloner = await backend.signUp({
+      email: "listcloner@mediavault.local",
+      password: "password123",
+      username: "list_cloner",
+      displayName: "List Cloner",
+    });
+
+    const sourceList = await backend.createList(owner.id, {
+      title: "Sci-Fi Essentials",
+      description: "Best sci-fi picks.",
+      isPublic: true,
+      isCollaborative: false,
+    });
+    await backend.addItemToList(sourceList.id, CURATED_CATALOG[0], owner.id, "Must watch");
+
+    const cloned = await backend.cloneList(sourceList.id, cloner.id);
+    expect(cloned.clonedFromId).toBe(sourceList.id);
+    expect(cloned.ownerId).toBe(cloner.id);
+    const clonedItems = await backend.getListItems(cloned.id);
+    expect(clonedItems).toHaveLength(1);
+    expect(clonedItems[0].mediaKey).toBe(CURATED_CATALOG[0].mediaKey);
+
+    await backend.deleteList(owner.id, sourceList.id);
+    const allLists = await backend.getLists();
+    expect(allLists.some((l) => l.id === sourceList.id)).toBe(false);
+    expect(await backend.getListItems(sourceList.id)).toHaveLength(0);
+    // Cloned list remains intact
+    expect(allLists.some((l) => l.id === cloned.id)).toBe(true);
   });
 });

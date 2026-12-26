@@ -50,6 +50,7 @@ export function FriendsPage() {
     const t = searchParams.get("tab");
     if (t === "inbox") setTab("inbox");
     else if (t === "feed") setTab("feed");
+    else setTab("friends");
   }, [searchParams]);
 
   useEffect(() => {

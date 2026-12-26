@@ -95,6 +95,10 @@ export function WatchPickerPage() {
       showToast("Pick exactly 3 titles for the Watch Night Poll.", "error");
       return;
     }
+    if (new Set(pollOptions.map((o) => o.mediaKey)).size !== 3) {
+      showToast("Please pick 3 distinct titles for the poll.", "error");
+      return;
+    }
     await backend.createWatchPoll({
       creatorId: user.id,
       title: pollTitle,
@@ -105,8 +109,10 @@ export function WatchPickerPage() {
     showToast("3-Option Watch Night Poll launched!");
   };
 
+  const knownMedia = mediaApi.getAllKnownMedia();
+  const catalogPool = knownMedia.length ? knownMedia : CURATED_CATALOG;
   const genres = Array.from(
-    new Set(CURATED_CATALOG.flatMap((m) => m.genres)),
+    new Set(catalogPool.flatMap((m) => m.genres)),
   ).sort();
 
   return (
@@ -242,7 +248,7 @@ export function WatchPickerPage() {
                 className="mv-select"
                 value={pollOptions[slot]?.mediaKey || ""}
                 onChange={(e) => {
-                  const found = CURATED_CATALOG.find((m) => m.mediaKey === e.target.value);
+                  const found = catalogPool.find((m) => m.mediaKey === e.target.value);
                   if (!found) return;
                   setPollOptions((prev) => {
                     const next = [...prev];
@@ -256,7 +262,7 @@ export function WatchPickerPage() {
                   });
                 }}
               >
-                {CURATED_CATALOG.map((m) => (
+                {catalogPool.map((m) => (
                   <option key={m.mediaKey} value={m.mediaKey}>
                     Option {slot + 1}: {m.title} ({m.mediaType})
                   </option>

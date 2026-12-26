@@ -62,6 +62,7 @@ export function HomeDiscoverPage({
     const paramTab = searchParams.get("tab");
     if (paramTab === "friends") setHomeTab("friends");
     else if (paramTab === "quickadd") setHomeTab("quickadd");
+    else setHomeTab("discover");
     const paramGenre = searchParams.get("genre");
     if (paramGenre) setSelectedGenre(paramGenre);
   }, [searchParams]);
@@ -156,6 +157,7 @@ export function HomeDiscoverPage({
       if (p.length === 3) formattedDate = `${p[2]}/${p[1]}/${p[0]}`;
     }
 
+    await backend.upsertMediaCache([enriched]);
     await backend.upsertLibraryEntry(user.id, {
       mediaKey: enriched.mediaKey,
       title: clean,

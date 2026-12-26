@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { Modal } from "../components/ui/Modal";
 import { useToast } from "../components/ui/ToastContext";
 import { useAuth } from "../context/AuthContext";
 import { makePosterFallbackSvg } from "../data/curatedCatalog";
@@ -19,6 +20,7 @@ export function ListDetailPage() {
   const [profiles, setProfiles] = useState<Record<string, UserProfile>>({});
   const [addQuery, setAddQuery] = useState("");
   const [searchResults, setSearchResults] = useState<MediaItem[]>([]);
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   const load = async () => {
     if (!listId) return;
@@ -125,19 +127,31 @@ export function ListDetailPage() {
             <p style={{ color: "var(--mv-text-muted)", marginTop: "6px" }}>{list.description}</p>
           </div>
 
-          {user && list.ownerId !== user.id && (
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={async () => {
-                const cloned = await backend.cloneList(list.id, user.id);
-                showToast("Cloned list!");
-                navigate(`/lists/${cloned.id}`);
-              }}
-            >
-              <i className="fa-solid fa-clone" /> Clone List
-            </button>
-          )}
+          <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+            {user && list.ownerId !== user.id && (
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={async () => {
+                  const cloned = await backend.cloneList(list.id, user.id);
+                  showToast("Cloned list!");
+                  navigate(`/lists/${cloned.id}`);
+                }}
+              >
+                <i className="fa-solid fa-clone" /> Clone List
+              </button>
+            )}
+            {user && list.ownerId === user.id && (
+              <button
+                type="button"
+                className="btn-ghost"
+                style={{ color: "var(--mv-accent)" }}
+                onClick={() => setDeleteOpen(true)}
+              >
+                <i className="fa-solid fa-trash" /> Delete List
+              </button>
+            )}
+          </div>
         </div>
 
         {canEdit && (
@@ -242,6 +256,34 @@ export function ListDetailPage() {
           })
         )}
       </div>
+
+      <Modal
+        open={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        title="Delete Playlist?"
+      >
+        <p style={{ color: "var(--mv-text-muted)", marginBottom: "18px" }}>
+          Are you sure you want to permanently delete <strong>{list.title}</strong> and all of its entries?
+        </p>
+        <div style={{ display: "flex", gap: "12px", justifyContent: "flex-end" }}>
+          <button type="button" className="cancel-btn" onClick={() => setDeleteOpen(false)}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={async () => {
+              if (!user) return;
+              await backend.deleteList(user.id, list.id);
+              setDeleteOpen(false);
+              showToast(`Deleted "${list.title}".`);
+              navigate("/lists");
+            }}
+          >
+            Yes, Delete
+          </button>
+        </div>
+      </Modal>
     </main>
   );
 }
