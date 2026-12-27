@@ -82,7 +82,7 @@ export function Navbar({ onOpenSettings, notificationSlot }: NavbarProps) {
               title="Profile & Privacy Settings"
               aria-label="Profile & Privacy Settings"
             >
-              <i className="fa-solid fa-gear" />
+              <i className="fa-solid fa-sliders" />
             </button>
             <button
               type="button"

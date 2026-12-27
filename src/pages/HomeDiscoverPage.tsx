@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { MediaCard } from "../components/MediaCard";
 import { HorizontalCarousel } from "../components/ui/HorizontalCarousel";
@@ -34,6 +34,7 @@ export function HomeDiscoverPage() {
   const [browseItems, setBrowseItems] = useState<MediaItem[]>([]);
   const [browsePage, setBrowsePage] = useState(1);
   const [browseLoading, setBrowseLoading] = useState(false);
+  const browseReqIdRef = useRef(0);
 
   const [trailerOpen, setTrailerOpen] = useState(false);
   const [trailerKey, setTrailerKey] = useState("");
@@ -82,7 +83,7 @@ export function HomeDiscoverPage() {
 
   // Load live global Browse results whenever Category or Genre changes
   useEffect(() => {
-    let active = true;
+    const reqId = ++browseReqIdRef.current;
     setBrowseLoading(true);
     setBrowsePage(1);
     mediaApi
@@ -92,17 +93,19 @@ export function HomeDiscoverPage() {
         page: 1,
       })
       .then((items) => {
-        if (active) setBrowseItems(items);
+        if (browseReqIdRef.current === reqId) {
+          setBrowseItems(items);
+        }
       })
       .finally(() => {
-        if (active) setBrowseLoading(false);
+        if (browseReqIdRef.current === reqId) {
+          setBrowseLoading(false);
+        }
       });
-    return () => {
-      active = false;
-    };
   }, [selectedCategory, selectedGenre]);
 
   const handleLoadMore = async () => {
+    const reqId = browseReqIdRef.current;
     const nextPage = browsePage + 1;
     setBrowseLoading(true);
     try {
@@ -111,13 +114,16 @@ export function HomeDiscoverPage() {
         genre: selectedGenre,
         page: nextPage,
       });
+      if (browseReqIdRef.current !== reqId) return;
       setBrowseItems((prev) => {
         const seen = new Set(prev.map((x) => x.mediaKey));
         return [...prev, ...more.filter((m) => !seen.has(m.mediaKey))];
       });
       setBrowsePage(nextPage);
     } finally {
-      setBrowseLoading(false);
+      if (browseReqIdRef.current === reqId) {
+        setBrowseLoading(false);
+      }
     }
   };
 
@@ -413,13 +419,26 @@ export function HomeDiscoverPage() {
         {trailerLoading ? (
           <p style={{ color: "var(--mv-text-muted)" }}>Loading trailer...</p>
         ) : trailerKey ? (
-          <div className="yt-iframe-wrap">
-            <iframe
-              src={`https://www.youtube.com/embed/${trailerKey}?autoplay=1`}
-              title={`${trailerTitle} Trailer`}
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-              allowFullScreen
-            />
+          <div>
+            <div className="yt-iframe-wrap">
+              <iframe
+                src={`https://www.youtube.com/embed/${trailerKey}?autoplay=1`}
+                title={`${trailerTitle} Trailer`}
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowFullScreen
+              />
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "10px" }}>
+              <a
+                href={`https://www.youtube.com/watch?v=${encodeURIComponent(trailerKey)}`}
+                target="_blank"
+                rel="noreferrer"
+                className="btn-secondary"
+                style={{ height: "34px", fontSize: "13px" }}
+              >
+                <i className="fa-brands fa-youtube" style={{ color: "#ff4757" }} /> Open on YouTube
+              </a>
+            </div>
           </div>
         ) : (
           <p style={{ color: "var(--mv-text-muted)" }}>

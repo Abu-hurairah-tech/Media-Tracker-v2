@@ -141,8 +141,46 @@ const FALLBACK_CATALOG: MediaItem[] = [
     youtubeTrailerKey: "zSWdZVtXT7E",
     genres: ["Sci-Fi", "Drama", "Adventure"],
     platforms: ["Theatrical", "4K UHD"],
-    castCrew: [],
-    similarKeys: ["Movie:27205", "Movie:438631"],
+    castCrew: [
+      {
+        personId: "person:10297",
+        name: "Matthew McConaughey",
+        role: "Cooper",
+        photoUrl: "https://image.tmdb.org/t/p/w185/sY2mwpafcwqyYS1sOySu1MENDse.jpg",
+      },
+      {
+        personId: "person:1813",
+        name: "Anne Hathaway",
+        role: "Amelia Brand",
+        photoUrl: "https://image.tmdb.org/t/p/w185/tLelKoPNiyJCSEtQTz1FGv4TLGc.jpg",
+      },
+    ],
+    similarKeys: ["Movie:603", "Movie:438631"],
+  },
+  {
+    mediaKey: "Movie:603",
+    externalId: "603",
+    mediaType: "Movie",
+    title: "The Matrix",
+    overview:
+      "A computer hacker learns from mysterious rebels about the true nature of his reality and his role in the war against its controllers.",
+    posterUrl: "https://image.tmdb.org/t/p/w500/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg",
+    backdropUrl: "https://image.tmdb.org/t/p/w1280/icmmSD4vTTDKOq2vvdulafOGw93.jpg",
+    releaseYear: "1999",
+    runtimeOrMeta: "2h 16m",
+    communityScore: 4.5,
+    youtubeTrailerKey: "vKQi3bBA1y8",
+    genres: ["Sci-Fi", "Action"],
+    platforms: ["4K UHD", "Streaming"],
+    castCrew: [
+      {
+        personId: "person:6384",
+        name: "Keanu Reeves",
+        role: "Neo / Thomas Anderson",
+        photoUrl: "https://image.tmdb.org/t/p/w185/4D0PpNI0kmP58hgrwGC3wCjxhnm.jpg",
+      },
+    ],
+    similarKeys: ["Movie:157336", "Game:steam-1091500"],
   },
   {
     mediaKey: "Movie:438631",
@@ -159,8 +197,15 @@ const FALLBACK_CATALOG: MediaItem[] = [
     youtubeTrailerKey: "Way9Dexny3w",
     genres: ["Sci-Fi", "Adventure", "Action"],
     platforms: ["IMAX", "Streaming"],
-    castCrew: [],
-    similarKeys: ["Movie:157336", "Movie:27205"],
+    castCrew: [
+      {
+        personId: "person:1190668",
+        name: "Timothée Chalamet",
+        role: "Paul Atreides",
+        photoUrl: "https://image.tmdb.org/t/p/w185/BE2sdjpgsa2rNTFa66f7upkaOP.jpg",
+      },
+    ],
+    similarKeys: ["Movie:157336", "Movie:603"],
   },
   {
     mediaKey: "TV-Show:169",
@@ -177,25 +222,39 @@ const FALLBACK_CATALOG: MediaItem[] = [
     youtubeTrailerKey: "HhesaQXLuRY",
     genres: ["Drama", "Thriller", "Crime"],
     platforms: ["Netflix", "AMC"],
-    castCrew: [],
-    similarKeys: ["TV-Show:95396"],
+    castCrew: [
+      {
+        personId: "person:tvmaze-17419",
+        name: "Bryan Cranston",
+        role: "Walter White",
+        photoUrl: "https://static.tvmaze.com/uploads/images/medium_portrait/195/488839.jpg",
+      },
+    ],
+    similarKeys: ["TV-Show:44933"],
   },
   {
-    mediaKey: "TV-Show:95396",
-    externalId: "95396",
+    mediaKey: "TV-Show:44933",
+    externalId: "44933",
     mediaType: "TV-Show",
     title: "Severance",
     overview:
       "Mark leads a team of office workers whose memories have been surgically divided between their work and personal lives.",
-    posterUrl: "https://static.tvmaze.com/uploads/images/original_untouched/546/1366213.jpg",
-    backdropUrl: "https://static.tvmaze.com/uploads/images/original_untouched/546/1366213.jpg",
+    posterUrl: "https://static.tvmaze.com/uploads/images/original_untouched/548/1371406.jpg",
+    backdropUrl: "https://static.tvmaze.com/uploads/images/original_untouched/548/1371406.jpg",
     releaseYear: "2022",
     runtimeOrMeta: "2 Seasons",
     communityScore: 4.7,
     youtubeTrailerKey: "xEQP4VVuyrY",
     genres: ["Sci-Fi", "Thriller", "Drama"],
     platforms: ["Apple TV+"],
-    castCrew: [],
+    castCrew: [
+      {
+        personId: "person:tvmaze-21772",
+        name: "Adam Scott",
+        role: "Mark Scout",
+        photoUrl: "https://static.tvmaze.com/uploads/images/medium_portrait/35/89408.jpg",
+      },
+    ],
     similarKeys: ["TV-Show:169"],
   },
   {
@@ -215,7 +274,14 @@ const FALLBACK_CATALOG: MediaItem[] = [
     youtubeTrailerKey: "ZEkwCGJ3o7M",
     genres: ["Adventure", "Fantasy", "Drama"],
     platforms: ["Crunchyroll"],
-    castCrew: [],
+    castCrew: [
+      {
+        personId: "person:jikan-17215",
+        name: "Atsumi Tanezaki",
+        role: "Frieren (Voice)",
+        photoUrl: makeAvatarSvg("AT", "#9b59b6"),
+      },
+    ],
     similarKeys: ["Anime:33", "Anime:16498"],
   },
   {
@@ -235,7 +301,14 @@ const FALLBACK_CATALOG: MediaItem[] = [
     youtubeTrailerKey: "E3Huy2cdih0",
     genres: ["RPG", "Action", "Fantasy"],
     platforms: ["PC", "PS5", "Xbox Series X/S"],
-    castCrew: [],
+    castCrew: [
+      {
+        personId: "person:dev-fromsoftware",
+        name: "FromSoftware, Inc.",
+        role: "Developer",
+        photoUrl: makeAvatarSvg("FS", "#2ecc71"),
+      },
+    ],
     similarKeys: ["Game:steam-1091500"],
   },
   {
@@ -255,7 +328,14 @@ const FALLBACK_CATALOG: MediaItem[] = [
     youtubeTrailerKey: "8X2kIfS6fb8",
     genres: ["RPG", "Sci-Fi", "Action"],
     platforms: ["PC", "PS5", "Xbox Series X/S"],
-    castCrew: [],
+    castCrew: [
+      {
+        personId: "person:6384",
+        name: "Keanu Reeves",
+        role: "Johnny Silverhand",
+        photoUrl: "https://image.tmdb.org/t/p/w185/4D0PpNI0kmP58hgrwGC3wCjxhnm.jpg",
+      },
+    ],
     similarKeys: ["Game:steam-1245620"],
   },
 ];
@@ -317,12 +397,18 @@ async function fetchAnilistGraphQL<T>(
   }
 }
 
+const NSFW_TITLE_RE = /\b(hentai|eroge|nsfw|porn|xxx|ecchi|lewd|sexy|nude|18\+)\b/i;
+
+function isSafeTitle(title: string): boolean {
+  return !NSFW_TITLE_RE.test(title);
+}
+
 function dedupeMedia(items: MediaItem[]): MediaItem[] {
   const seenKey = new Set<string>();
   const seenSig = new Set<string>();
   const out: MediaItem[] = [];
   for (const item of items) {
-    if (!item || !item.title) continue;
+    if (!item || !item.title || !isSafeTitle(item.title)) continue;
     const sig = `${item.mediaType}:${item.title.trim().toLowerCase()}`;
     if (seenKey.has(item.mediaKey) || seenSig.has(sig)) continue;
     seenKey.add(item.mediaKey);
@@ -626,14 +712,15 @@ function mapCheapSharkDeal(d: Record<string, unknown>): MediaItem | null {
 function mapSteamStoreItem(item: Record<string, unknown>): MediaItem {
   const steamId = String(item.id || "");
   const meta = (item.metascore ? Number(item.metascore) : 0) || 0;
+  const headerUrl = `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${steamId}/header.jpg`;
   return {
     mediaKey: `Game:steam-${steamId}`,
     externalId: `steam-${steamId}`,
     mediaType: "Game",
     title: String(item.name || "Untitled Game"),
     overview: `${String(item.name || "Video Game")} — Available on Steam.`,
-    posterUrl: `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${steamId}/library_600x900_2x.jpg`,
-    backdropUrl: `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${steamId}/header.jpg`,
+    posterUrl: headerUrl,
+    backdropUrl: headerUrl,
     releaseYear: "",
     runtimeOrMeta: meta > 0 ? `Metacritic ${meta}` : "PC Game",
     communityScore: meta > 0 ? Number((meta / 20).toFixed(1)) : 4.3,
@@ -1213,7 +1300,29 @@ export async function searchCatalog(
     }
   }
 
-  const results = dedupeMedia(interleaveArrays(await Promise.all(tasks), 24));
+  const lowerQ = q.toLowerCase();
+  const fallbackMatches = FALLBACK_CATALOG.filter(
+    (m) =>
+      (filterType === "All" || m.mediaType === filterType) &&
+      m.title.toLowerCase().includes(lowerQ),
+  );
+
+  const combined = dedupeMedia([
+    ...fallbackMatches,
+    ...interleaveArrays(await Promise.all(tasks), 28),
+  ]);
+
+  const scoreMatch = (item: MediaItem): number => {
+    const t = item.title.toLowerCase();
+    if (t === lowerQ) return 100;
+    if (t.startsWith(lowerQ)) return 70;
+    if (t.includes(` ${lowerQ}`) || t.includes(lowerQ)) return 40;
+    return 10;
+  };
+
+  const results = combined
+    .sort((a, b) => scoreMatch(b) - scoreMatch(a) || b.communityScore - a.communityScore)
+    .slice(0, 24);
   catalogCache.set(cacheKey, results, FIVE_MIN);
   return results;
 }
@@ -1240,6 +1349,34 @@ export async function searchPeople(query: string): Promise<PersonProfile[]> {
   ]);
 
   const out: PersonProfile[] = [];
+  const lowerQ = q.toLowerCase();
+  FALLBACK_CATALOG.forEach((m) => {
+    m.castCrew.forEach((c) => {
+      if (c.name.toLowerCase().includes(lowerQ)) {
+        out.push({
+          personId: c.personId,
+          name: c.name,
+          biography: `Featured in ${m.title} (${m.mediaType}).`,
+          photoUrl: c.photoUrl,
+          birthday: "",
+          birthplace: "",
+          department: c.role,
+          credits: [
+            {
+              mediaKey: m.mediaKey,
+              externalId: m.externalId,
+              mediaType: m.mediaType,
+              title: m.title,
+              posterUrl: m.posterUrl,
+              releaseYear: m.releaseYear,
+              popularity: 95,
+              role: c.role,
+            },
+          ],
+        });
+      }
+    });
+  });
   tmdbRes?.results?.slice(0, 5).forEach((p) => {
     out.push({
       personId: `person:${p.id}`,
@@ -1324,12 +1461,17 @@ export async function getMediaDetails(
           ];
         }
         const simSearch = await safeFetchJson<{ results?: Array<Record<string, unknown>> }>(
-          `https://itunes.apple.com/search?term=${encodeURIComponent(mapped.genres[0] || director || mapped.title)}&media=movie&entity=movie&limit=8`,
+          `https://itunes.apple.com/search?term=${encodeURIComponent(mapped.genres[0] || director || "Cinema")}&media=movie&entity=movie&limit=10`,
         );
+        const mappedNormTitle = mapped.title.trim().toLowerCase();
         mapped.similarItems = dedupeMedia(
           (simSearch?.results || [])
             .map(mapItunesMovie)
-            .filter((m) => m.mediaKey !== mapped.mediaKey),
+            .filter(
+              (m) =>
+                m.mediaKey !== mapped.mediaKey &&
+                m.title.trim().toLowerCase() !== mappedNormTitle,
+            ),
         ).slice(0, 8);
         mapped.similarKeys = mapped.similarItems.map((m) => m.mediaKey);
         result = mapped;
@@ -1561,6 +1703,17 @@ export async function getMediaDetails(
             id idMal title { english romaji } description(asHtml: false)
             coverImage { extraLarge large } bannerImage seasonYear episodes
             averageScore genres trailer { id site }
+            characters(sort: ROLE, perPage: 10) {
+              edges {
+                role
+                node { name { full } }
+                voiceActors(language: JAPANESE) {
+                  id
+                  name { full }
+                  image { large }
+                }
+              }
+            }
           }
         }`,
         { malId: Number(externalId) },
@@ -1604,6 +1757,31 @@ export async function getMediaDetails(
           });
         }
       });
+      if (cast.length === 0 && aniData?.Media?.characters) {
+        const edges = (
+          aniData.Media.characters as {
+            edges?: Array<{
+              node?: { name?: { full?: string } };
+              voiceActors?: Array<{
+                id?: number;
+                name?: { full?: string };
+                image?: { large?: string };
+              }>;
+            }>;
+          }
+        ).edges;
+        edges?.forEach((edge) => {
+          const va = edge.voiceActors?.[0];
+          if (va?.name?.full) {
+            cast.push({
+              personId: `person:anilist-${va.id || va.name.full}`,
+              name: va.name.full,
+              role: `${edge.node?.name?.full || "Character"} (Voice)`,
+              photoUrl: va.image?.large || "",
+            });
+          }
+        });
+      }
       base.castCrew = cast;
       const similarItems: MediaItem[] = [];
       recRes?.data?.slice(0, 8).forEach((rec) => {
@@ -1680,14 +1858,14 @@ export async function getMediaDetails(
               })),
           ];
 
-          const simGenre = genres[0] || "Action";
-          const simGames = await browseCatalog({
-            category: "Game",
-            genre: simGenre,
-            page: 1,
-          });
+          const simGames = await fetchLiveTopGames(1);
           const similarItems = simGames
-            .filter((g) => g.externalId !== externalId && g.externalId !== `steam-${steamId}`)
+            .filter(
+              (g) =>
+                g.externalId !== externalId &&
+                g.externalId !== `steam-${steamId}` &&
+                g.title.toLowerCase() !== String(appData.name || "").toLowerCase(),
+            )
             .slice(0, 8);
 
           result = {

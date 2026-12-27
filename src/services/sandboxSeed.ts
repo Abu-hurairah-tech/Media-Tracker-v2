@@ -269,16 +269,16 @@ export const SEED_MEDIA_ITEMS: MediaItem[] = [
     similarKeys: ["TV-Show:95396", "Movie:27205"],
   },
   {
-    mediaKey: "TV-Show:95396",
-    externalId: "95396",
+    mediaKey: "TV-Show:44933",
+    externalId: "44933",
     mediaType: "TV-Show",
     title: "Severance",
     overview:
       "Mark leads a team of office workers whose memories have been surgically divided between their work and personal lives.",
     posterUrl:
-      "https://static.tvmaze.com/uploads/images/original_untouched/546/1366213.jpg",
+      "https://static.tvmaze.com/uploads/images/original_untouched/548/1371406.jpg",
     backdropUrl:
-      "https://static.tvmaze.com/uploads/images/original_untouched/546/1366213.jpg",
+      "https://static.tvmaze.com/uploads/images/original_untouched/548/1371406.jpg",
     releaseYear: "2022",
     runtimeOrMeta: "2 Seasons",
     communityScore: 4.7,
@@ -424,10 +424,10 @@ export function createInitialSandboxDb(): SandboxDatabase {
           posterUrl: mediaCache["Game:326243"].posterUrl,
         },
         {
-          mediaKey: "TV-Show:95396",
+          mediaKey: "TV-Show:44933",
           mediaType: "TV-Show",
           title: "Severance",
-          posterUrl: mediaCache["TV-Show:95396"].posterUrl,
+          posterUrl: mediaCache["TV-Show:44933"].posterUrl,
         },
       ],
     },
@@ -631,7 +631,7 @@ export function createInitialSandboxDb(): SandboxDatabase {
     {
       id: "lib-kenji-4",
       userId: "user-kenji",
-      mediaKey: "TV-Show:95396",
+      mediaKey: "TV-Show:44933",
       title: "Severance",
       mediaType: "TV-Show",
       status: "Plan to Watch",
@@ -639,7 +639,7 @@ export function createInitialSandboxDb(): SandboxDatabase {
       rating: null,
       dateAdded: "09/12/2026",
       statusDate: "09/12/2026",
-      imgUrl: mediaCache["TV-Show:95396"].posterUrl,
+      imgUrl: mediaCache["TV-Show:44933"].posterUrl,
       genres: ["Sci-Fi", "Thriller", "Drama"],
       updatedAt: "2026-12-09T20:00:00Z",
     },
@@ -731,7 +731,7 @@ export function createInitialSandboxDb(): SandboxDatabase {
     {
       id: "li-2",
       listId: "list-friday-thrillers",
-      mediaKey: "TV-Show:95396",
+      mediaKey: "TV-Show:44933",
       addedBy: "user-kenji",
       note: "Season 2 cliffhangers are wild.",
       position: 1,
@@ -872,10 +872,10 @@ export function createInitialSandboxDb(): SandboxDatabase {
             posterUrl: mediaCache["Movie:438631"].posterUrl,
           },
           {
-            mediaKey: "TV-Show:95396",
+            mediaKey: "TV-Show:44933",
             title: "Severance",
             mediaType: "TV-Show",
-            posterUrl: mediaCache["TV-Show:95396"].posterUrl,
+            posterUrl: mediaCache["TV-Show:44933"].posterUrl,
           },
           {
             mediaKey: "Anime:52991",
@@ -886,7 +886,7 @@ export function createInitialSandboxDb(): SandboxDatabase {
         ],
         votes: {
           "user-anya": "Movie:438631",
-          "user-kenji": "TV-Show:95396",
+          "user-kenji": "TV-Show:44933",
         },
         createdAt: "2026-12-16T18:00:00Z",
       },

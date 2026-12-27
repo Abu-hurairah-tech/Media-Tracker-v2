@@ -147,7 +147,11 @@ export function MediaCard({
           className="card-poster-img"
           loading="lazy"
           onError={() => {
-            if (imgSrc !== fallbackImg) setImgSrc(fallbackImg);
+            if (imgSrc.includes("library_600x900_2x.jpg")) {
+              setImgSrc(imgSrc.replace("library_600x900_2x.jpg", "header.jpg"));
+            } else if (imgSrc !== fallbackImg) {
+              setImgSrc(fallbackImg);
+            }
           }}
         />
         {onToggleLike && (

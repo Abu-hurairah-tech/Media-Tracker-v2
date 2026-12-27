@@ -203,6 +203,39 @@ export function ProfilePage({
     return list;
   }, [library, vaultFilter, omniSearch]);
 
+  const favoriteCandidates = useMemo(() => {
+    const byKey = new Map<string, FavoriteSlot>();
+    library.forEach((e) => {
+      byKey.set(e.mediaKey, {
+        mediaKey: e.mediaKey,
+        mediaType: e.mediaType,
+        title: e.title,
+        posterUrl: e.imgUrl,
+      });
+    });
+    favGlobalMatches.forEach((m) => {
+      if (!byKey.has(m.mediaKey)) byKey.set(m.mediaKey, m);
+    });
+    mediaApi.getAllKnownMedia().forEach((m) => {
+      if (!byKey.has(m.mediaKey)) {
+        byKey.set(m.mediaKey, {
+          mediaKey: m.mediaKey,
+          mediaType: m.mediaType,
+          title: m.title,
+          posterUrl: m.posterUrl,
+        });
+      }
+    });
+    const all = Array.from(byKey.values());
+    const q = favSearch.trim().toLowerCase();
+    if (!q) return all;
+    return all.filter(
+      (item) =>
+        item.title.toLowerCase().includes(q) ||
+        item.mediaType.toLowerCase().includes(q),
+    );
+  }, [library, favGlobalMatches, favSearch, favPickerOpen]);
+
   if (loading) {
     return (
       <main className="container">
@@ -355,39 +388,6 @@ export function ProfilePage({
   const likedEntries = library.filter((i) => i.liked);
   const completedEntries = library.filter((i) => i.status === "Completed");
   const watchlistEntries = library.filter((i) => i.status === "Plan to Watch");
-
-  const favoriteCandidates = useMemo(() => {
-    const byKey = new Map<string, FavoriteSlot>();
-    library.forEach((e) => {
-      byKey.set(e.mediaKey, {
-        mediaKey: e.mediaKey,
-        mediaType: e.mediaType,
-        title: e.title,
-        posterUrl: e.imgUrl,
-      });
-    });
-    favGlobalMatches.forEach((m) => {
-      if (!byKey.has(m.mediaKey)) byKey.set(m.mediaKey, m);
-    });
-    mediaApi.getAllKnownMedia().forEach((m) => {
-      if (!byKey.has(m.mediaKey)) {
-        byKey.set(m.mediaKey, {
-          mediaKey: m.mediaKey,
-          mediaType: m.mediaType,
-          title: m.title,
-          posterUrl: m.posterUrl,
-        });
-      }
-    });
-    const all = Array.from(byKey.values());
-    const q = favSearch.trim().toLowerCase();
-    if (!q) return all;
-    return all.filter(
-      (item) =>
-        item.title.toLowerCase().includes(q) ||
-        item.mediaType.toLowerCase().includes(q),
-    );
-  }, [library, favGlobalMatches, favSearch, favPickerOpen]);
 
   return (
     <main className="container">

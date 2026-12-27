@@ -12,6 +12,7 @@ export function NavbarSearch() {
   const navigate = useNavigate();
   const wrapperRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const searchSeqRef = useRef(0);
 
   const [expanded, setExpanded] = useState(false);
   const [query, setQuery] = useState("");
@@ -33,10 +34,12 @@ export function NavbarSearch() {
 
   useEffect(() => {
     const q = query.trim();
+    const seq = ++searchSeqRef.current;
     if (q.length < 2) {
       setMediaResults([]);
       setPeopleResults([]);
       setUserResults([]);
+      setLoading(false);
       return;
     }
 
@@ -59,11 +62,14 @@ export function NavbarSearch() {
             ? backend.searchProfiles(q)
             : Promise.resolve([]),
         ]);
+        if (searchSeqRef.current !== seq) return;
         setMediaResults(mRes.slice(0, 8));
         setPeopleResults(pRes.slice(0, 5));
         setUserResults(uRes.slice(0, 5));
       } finally {
-        setLoading(false);
+        if (searchSeqRef.current === seq) {
+          setLoading(false);
+        }
       }
     }, 300);
 

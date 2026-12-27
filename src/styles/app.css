@@ -421,6 +421,7 @@ body.light-mode .export-backup-btn:hover {
 
 .mv-select {
   cursor: pointer;
+  line-height: 43px;
 }
 
 ::-webkit-calendar-picker-indicator {
@@ -1294,22 +1295,22 @@ body.light-mode .carousel-edge-btn {
    ========================================= */
 .toast {
   position: fixed;
-  top: 50%;
+  bottom: 26px;
   left: 50%;
-  transform: translate(-50%, -50%) scale(0.9);
+  transform: translateX(-50%) translateY(16px) scale(0.95);
   background-color: var(--mv-toast-bg);
   backdrop-filter: blur(8px);
   color: var(--mv-toast-text);
-  padding: 15px 35px;
+  padding: 13px 28px;
   border-radius: 50px;
-  font-size: 16px;
+  font-size: 14px;
   font-weight: bold;
   z-index: 9999;
   opacity: 0;
   pointer-events: none;
   transition:
-    opacity 0.3s ease,
-    transform 0.3s ease;
+    opacity 0.25s ease,
+    transform 0.25s ease;
   box-shadow: var(--mv-shadow-lg);
   border: 1px solid var(--mv-toast-border);
   text-align: center;
@@ -1318,7 +1319,7 @@ body.light-mode .carousel-edge-btn {
 
 .toast.show {
   opacity: 1;
-  transform: translate(-50%, -50%) scale(1);
+  transform: translateX(-50%) translateY(0) scale(1);
 }
 
 /* =========================================

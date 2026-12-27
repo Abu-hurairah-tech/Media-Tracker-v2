@@ -29,8 +29,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (theme === "light") {
+      document.documentElement.classList.add("light-mode");
       document.body.classList.add("light-mode");
     } else {
+      document.documentElement.classList.remove("light-mode");
       document.body.classList.remove("light-mode");
     }
     try {

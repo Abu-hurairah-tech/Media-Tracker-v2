@@ -48,6 +48,7 @@
   );
 }
 
+:root.light-mode,
 body.light-mode {
   color-scheme: light;
   --mv-bg: #f5f6fa;
@@ -73,14 +74,14 @@ body.light-mode {
   --mv-skeleton-b: #f3f4f8;
   --mv-hero-overlay: linear-gradient(
     90deg,
-    rgba(245, 246, 250, 0.96) 0%,
-    rgba(245, 246, 250, 0.85) 58%,
-    rgba(245, 246, 250, 0.35) 100%
+    rgba(245, 246, 250, 0.92) 0%,
+    rgba(245, 246, 250, 0.72) 48%,
+    rgba(245, 246, 250, 0.12) 100%
   );
   --mv-hero-bottom: linear-gradient(
     180deg,
     transparent 0%,
-    rgba(245, 246, 250, 0.88) 78%,
+    rgba(245, 246, 250, 0.78) 82%,
     #f5f6fa 100%
   );
 }

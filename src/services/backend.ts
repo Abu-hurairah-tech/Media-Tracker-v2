@@ -36,6 +36,34 @@ const REALTIME_CHANNEL = "mediavault_v2_realtime";
 const listeners = new Set<() => void>();
 let bc: BroadcastChannel | null = null;
 let serverAvailable: boolean | null = null;
+let sharedEventSource: EventSource | null = null;
+
+function ensureSharedEventSource() {
+  if (
+    sharedEventSource ||
+    isSupabaseConfigured ||
+    !isBrowserHttp() ||
+    typeof EventSource === "undefined" ||
+    serverAvailable === false
+  ) {
+    return;
+  }
+  try {
+    const es = new EventSource("/api/events/stream");
+    es.onmessage = (evt) => {
+      if (evt.data && evt.data.includes('"update"')) {
+        listeners.forEach((fn) => fn());
+      }
+    };
+    es.onerror = () => {
+      es.close();
+      if (sharedEventSource === es) sharedEventSource = null;
+    };
+    sharedEventSource = es;
+  } catch {
+    sharedEventSource = null;
+  }
+}
 
 if (typeof window !== "undefined" && "BroadcastChannel" in window) {
   try {
@@ -164,27 +192,10 @@ export function subscribeRealtime(callback: () => void): () => void {
     };
   }
 
-  let es: EventSource | null = null;
-  if (isBrowserHttp() && typeof EventSource !== "undefined" && serverAvailable !== false) {
-    try {
-      es = new EventSource("/api/events/stream");
-      es.onmessage = (evt) => {
-        if (evt.data && evt.data.includes('"update"')) {
-          callback();
-        }
-      };
-      es.onerror = () => {
-        es?.close();
-        es = null;
-      };
-    } catch {
-      es = null;
-    }
-  }
+  ensureSharedEventSource();
 
   return () => {
     listeners.delete(callback);
-    es?.close();
   };
 }
 

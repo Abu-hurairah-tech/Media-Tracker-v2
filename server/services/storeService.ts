@@ -152,12 +152,12 @@ function createSeedMediaRefs(): Record<string, LightweightMediaRef> {
       releaseYear: "2008",
     },
     {
-      mediaKey: "TV-Show:95396",
-      externalId: "95396",
+      mediaKey: "TV-Show:44933",
+      externalId: "44933",
       mediaType: "TV-Show",
       title: "Severance",
       posterUrl:
-        "https://static.tvmaze.com/uploads/images/original_untouched/546/1366213.jpg",
+        "https://static.tvmaze.com/uploads/images/original_untouched/548/1371406.jpg",
       releaseYear: "2022",
     },
     {
@@ -226,10 +226,10 @@ function createInitialDb(): ServerDatabase {
           posterUrl: mediaCache["Game:steam-1245620"].posterUrl,
         },
         {
-          mediaKey: "TV-Show:95396",
+          mediaKey: "TV-Show:44933",
           mediaType: "TV-Show",
           title: "Severance",
-          posterUrl: mediaCache["TV-Show:95396"].posterUrl,
+          posterUrl: mediaCache["TV-Show:44933"].posterUrl,
         },
       ],
     },
@@ -527,7 +527,7 @@ function createInitialDb(): ServerDatabase {
     {
       id: "li-2",
       listId: "list-friday-thrillers",
-      mediaKey: "TV-Show:95396",
+      mediaKey: "TV-Show:44933",
       addedBy: "user-kenji",
       note: "Season 2 cliffhangers are wild.",
       position: 1,
@@ -619,10 +619,10 @@ function createInitialDb(): ServerDatabase {
           posterUrl: mediaCache["Movie:438631"].posterUrl,
         },
         {
-          mediaKey: "TV-Show:95396",
+          mediaKey: "TV-Show:44933",
           title: "Severance",
           mediaType: "TV-Show",
-          posterUrl: mediaCache["TV-Show:95396"].posterUrl,
+          posterUrl: mediaCache["TV-Show:44933"].posterUrl,
         },
         {
           mediaKey: "Anime:52991",
@@ -633,7 +633,7 @@ function createInitialDb(): ServerDatabase {
       ],
       votes: {
         "user-anya": "Movie:438631",
-        "user-kenji": "TV-Show:95396",
+        "user-kenji": "TV-Show:44933",
       },
       createdAt: "2026-12-17T10:00:00Z",
     },
